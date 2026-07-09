@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>考勤核查及优化系统</title>
+    <meta name="description" content="基于宿舍区通勤时间规则与时序安全保护，自动为员工名单生成逻辑真实的打卡刷卡记录表，支持旧版 Excel .xls 格式像素级无损还原。">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-glow"></div>
+    <div class="app-container">
+        <!-- 头部 LOGO -->
+        <header class="app-header">
+            <div class="logo-area">
+                <span class="logo-icon">🖋️</span>
+                <h1>考勤核查及优化系统</h1>
+            </div>
+            <p class="subtitle">依据宿舍区通勤平移规则与极小工时安全阈值</p>
+        </header>
+
+        <!-- 主体区域 -->
+        <main class="app-main">
+            <!-- 左侧：说明与规则看板 -->
+            <section class="rules-card glass">
+                <h2>💡 系统打卡生成机制</h2>
+                <p class="rules-intro">为了通过外部系统的真实性校验，本系统生成的数据严格遵循以下逻辑：</p>
+                <ul class="rules-list">
+                    <li>
+                        <strong>🚌 宿舍通勤时间平移：</strong>
+                        考虑到宿舍到工地的 25~40 分钟车程，上午上班提前打卡（05:20-05:40），中午下班延后（12:20-12:40），下午上班提前（13:20-13:40），下午下班依工时延后。
+                    </li>
+                    <li>
+                        <strong>🛡️ 时序冲突拦截：</strong>
+                        严格确保打卡时间前后顺序：上午上班 &lt; 中午下班 &lt; 下午上班 &lt; 下午下班。
+                    </li>
+                    <li>
+                        <strong>⚡ 极小工时安全保护：</strong>
+                        当员工工时过小（如 3 小时）导致理论下班时间早于或极接近下午上班时间时，系统强制拦截，将下班时间设为下午上班后 15-30 分钟。
+                    </li>
+                    <li>
+                        <strong>🎲 真实随机浮动：</strong>
+                        每个打卡时间点均有 ±10 分钟以内的随机偏差，防止不同员工出现大面积相同打卡时间。
+                    </li>
+                </ul>
+
+                <div class="warning-banner">
+                    <span class="warning-icon">⚠️</span>
+                    <div class="warning-text">
+                        <strong>特别注意文件格式：</strong>
+                        因底层克隆库限制，本系统<strong>仅支持旧版 Excel 97-2003 (.xls) 格式</strong>。上传文件前请务必确认后缀为 <code>.xls</code>。若为 <code>.xlsx</code>，请使用 Excel 或 WPS 打开并<strong>「另存为」</strong>旧格式。
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右侧：核心控制区域 -->
+            <section class="control-card glass">
+                <!-- 第一步：下载模板 -->
+                <div class="step-box active" id="step1">
+                    <div class="step-header">
+                        <span class="step-num">1</span>
+                        <h3>下载标准名单模板</h3>
+                    </div>
+                    <div class="step-body">
+                        <p>请下载标准模板，并填入员工信息（工号、姓名、部门）及每天工时。不要修改模板已有格式。</p>
+                        <a href="/api/download-template" class="btn btn-download" id="downloadBtn">
+                            <span class="btn-icon">⬇️</span> 下载标准模板 (.xls)
+                        </a>
+                    </div>
+                </div>
+
+                <!-- 第二步：上传名单 -->
+                <div class="step-box" id="step2">
+                    <div class="step-header">
+                        <span class="step-num">2</span>
+                        <h3>上传已填写的名单</h3>
+                    </div>
+                    <div class="step-body">
+                        <!-- 拖拽上传框 -->
+                        <div class="upload-drag-area" id="dropZone">
+                            <span class="upload-icon">📤</span>
+                            <p class="drag-text">将填好数据的 <strong>.xls</strong> 文件拖拽到此处，或 <span class="highlight">点击浏览</span></p>
+                            <span class="file-name-preview" id="fileNamePreview"></span>
+                            <input type="file" id="fileInput" accept=".xls" style="display: none;">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 第三步：生成与下载 -->
+                <div class="step-box" id="step3">
+                    <div class="step-header">
+                        <span class="step-num">3</span>
+                        <h3>自动生成打卡表</h3>
+                    </div>
+                    <div class="step-body">
+                        <!-- 按钮区域 -->
+                        <button class="btn btn-primary" id="generateBtn" disabled>
+                            <span class="btn-icon">⚙️</span> 开始自动生成
+                        </button>
+
+                        <!-- 加载与处理日志区域 -->
+                        <div class="progress-container" id="progressContainer" style="display: none;">
+                            <div class="progress-bar-wrapper">
+                                <div class="progress-bar-fill" id="progressBarFill"></div>
+                            </div>
+                            <span class="progress-status" id="progressStatus">正在等待处理...</span>
+                        </div>
+
+                        <!-- 日志展示框 -->
+                        <div class="console-box" id="consoleBox" style="display: none;">
+                            <div class="console-header">
+                                <span>💻 系统处理日志</span>
+                                <button class="console-clear-btn" id="consoleToggle">折叠</button>
+                            </div>
+                            <div class="console-content" id="consoleContent"></div>
+                        </div>
+
+                        <!-- 结果展示 -->
+                        <div class="result-area" id="resultArea" style="display: none;">
+                            <div class="success-banner">
+                                <span class="success-icon">🎉</span>
+                                <div class="success-info">
+                                    <h4>生成成功！</h4>
+                                    <p>已严格按照车程通勤与安全时序生成全员刷卡记录。</p>
+                                </div>
+                            </div>
+                            <button class="btn btn-success" id="downloadResultBtn">
+                                <span class="btn-icon">💾</span> 立即下载刷卡记录表
+                            </button>
+                        </div>
+
+                        <!-- 错误展示 -->
+                        <div class="error-banner" id="errorBanner" style="display: none;">
+                            <span class="error-icon">❌</span>
+                            <span class="error-msg" id="errorMsg">生成失败，请重试。</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="app-footer">
+            <p></p>
+        </footer>
+    </div>
+</body>
+</html>
