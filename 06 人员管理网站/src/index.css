@@ -956,3 +956,392 @@ body {
   color: var(--text-primary);
   transform: scale(1.1);
 }
+
+/* ==================== 灵动炫彩登录界面重构 ==================== */
+
+/* 1. 独立全屏状态极光背景 */
+.login-container-new {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background-color: #0f172a; /* 高档深 slate 底色 */
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 极光流动气泡 */
+.aurora-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(120px);
+  opacity: 0.45;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transition: all 1s ease;
+}
+
+.aurora-1 {
+  width: 500px;
+  height: 500px;
+  background: radial-gradient(circle, #0284c7 0%, rgba(2, 132, 199, 0) 70%);
+  top: -10%;
+  left: 10%;
+  animation: floatSlow 22s infinite alternate;
+}
+
+.aurora-2 {
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, #f97316 0%, rgba(249, 115, 22, 0) 70%);
+  bottom: -15%;
+  right: 15%;
+  animation: floatSlow 28s infinite alternate-reverse;
+}
+
+.aurora-3 {
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, #10b981 0%, rgba(16, 185, 129, 0) 70%);
+  top: 40%;
+  right: 30%;
+  animation: floatSlow 18s infinite alternate;
+}
+
+@keyframes floatSlow {
+  0% { transform: translate(0, 0) scale(1) rotate(0deg); }
+  50% { transform: translate(60px, -40px) scale(1.1) rotate(180deg); }
+  100% { transform: translate(-40px, 50px) scale(0.9) rotate(360deg); }
+}
+
+/* 点阵网格装饰 */
+.grid-decor-pattern {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
+/* 2. 炫彩登录卡片结构 */
+.login-card-standalone {
+  position: relative;
+  z-index: 10;
+  width: 440px;
+  max-width: 90%;
+  border-radius: 24px;
+  padding: 3px; /* 留出炫光边框缝隙 */
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%);
+  box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.login-card-inner {
+  position: relative;
+  background: #1e293b; /* 深 slate 纸质面 */
+  border-radius: 22px;
+  padding: 40px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.login-card-inner.is-in-modal {
+  background: var(--bg-card); /* 弹窗内自适应亮/暗主题 background */
+  border: none;
+  padding: 30px 24px;
+}
+
+/* 霓虹流光边框动画 */
+.login-card-glow {
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: conic-gradient(
+    from 180deg at 50% 50%,
+    transparent 0deg,
+    #0284c7 120deg,
+    #f97316 240deg,
+    transparent 360deg
+  );
+  animation: rotateGlow 6s linear infinite;
+  opacity: 0.15;
+  pointer-events: none;
+  z-index: 0;
+}
+
+@keyframes rotateGlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 3. Logo 与大标题 */
+.login-logo-container {
+  position: relative;
+  margin-bottom: 20px;
+  z-index: 2;
+}
+
+.login-logo-glow-bg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 70px;
+  height: 70px;
+  background: radial-gradient(circle, rgba(2, 132, 199, 0.4) 0%, transparent 70%);
+  filter: blur(8px);
+  animation: pulseLogo 3s infinite alternate;
+}
+
+@keyframes pulseLogo {
+  0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.5; }
+  100% { transform: translate(-50%, -50%) scale(1.15); opacity: 0.8; }
+}
+
+.login-logo-circle {
+  width: 58px;
+  height: 58px;
+  background: linear-gradient(135deg, #0284c7 0%, #10b981 100%);
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 20px -5px rgba(2, 132, 199, 0.4);
+  z-index: 1;
+}
+
+.login-logo-sun {
+  color: white;
+  animation: spinSun 25s linear infinite;
+}
+
+@keyframes spinSun {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.login-title-new {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  margin-bottom: 6px;
+  color: #f8fafc; /* 全屏状态白色 */
+  z-index: 2;
+}
+
+.is-in-modal .login-title-new {
+  color: var(--text-primary); /* 弹窗内跟随主题色 */
+}
+
+.title-gradient-suffix {
+  background: linear-gradient(135deg, #38bdf8 0%, #f97316 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.login-subtitle-new {
+  font-size: 13px;
+  color: #94a3b8;
+  margin-bottom: 24px;
+  z-index: 2;
+}
+
+.is-in-modal .login-subtitle-new {
+  color: var(--text-secondary);
+}
+
+/* 4. 输入框表单组与微交互 */
+.login-form-fields {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  z-index: 2;
+}
+
+.form-group-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label-custom {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-align: left;
+}
+
+.is-in-modal .form-label-custom {
+  color: var(--text-secondary);
+}
+
+.input-wrapper-custom {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-icon-custom {
+  position: absolute;
+  left: 14px;
+  color: #64748b;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.form-input-custom {
+  width: 100%;
+  padding: 12px 14px 12px 42px;
+  background-color: rgba(15, 23, 42, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  color: #f1f5f9;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.is-in-modal .form-input-custom {
+  background-color: var(--bg-main);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.form-input-custom:focus {
+  outline: none;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+}
+
+/* 聚焦时前置图标的微跳跃交互 */
+.form-input-custom:focus + .input-focus-line {
+  width: 100%;
+}
+
+.input-wrapper-custom:focus-within .input-icon-custom {
+  color: #38bdf8;
+  transform: scale(1.15) rotate(5deg);
+}
+
+/* 5. 提交按钮流光效果 */
+.btn-login-submit {
+  position: relative;
+  width: 100%;
+  padding: 13px;
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  border: none;
+  border-radius: 12px;
+  color: white;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+}
+
+.btn-login-submit:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.35);
+  background: linear-gradient(135deg, #0284c7 0%, #0284c7 100%);
+}
+
+.btn-login-submit:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-shield-icon {
+  transition: transform 0.3s ease;
+}
+
+.btn-login-submit:hover:not(:disabled) .btn-shield-icon {
+  transform: scale(1.1) rotate(-8deg);
+}
+
+/* 斜向扫光效果 */
+.btn-shine {
+  position: absolute;
+  top: 0;
+  left: -70%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-25deg);
+  transition: 0.75s;
+  pointer-events: none;
+}
+
+.btn-login-submit:hover:not(:disabled) .btn-shine {
+  left: 120%;
+  transition: all 0.75s ease-in-out;
+}
+
+/* 按钮内部 loader */
+.login-loader {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spinLoader 0.6s linear infinite;
+}
+
+@keyframes spinLoader {
+  to { transform: rotate(360deg); }
+}
+
+/* 6. 其它提示及 Error Toast */
+.login-error-toast {
+  width: 100%;
+  background-color: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  animation: slideUp 0.3s ease-out;
+  text-align: left;
+}
+
+.error-decor-icon {
+  color: #f87171;
+  animation: pulseSlow 1.5s infinite alternate;
+}
+
+@keyframes pulseSlow {
+  0% { transform: scale(0.9); opacity: 0.7; }
+  100% { transform: scale(1.1); opacity: 1; }
+}
+
+.login-footer-hint {
+  margin-top: 24px;
+  font-size: 11px;
+  color: #64748b;
+  z-index: 2;
+}
+
+.is-in-modal .login-footer-hint {
+  color: var(--text-muted);
+}

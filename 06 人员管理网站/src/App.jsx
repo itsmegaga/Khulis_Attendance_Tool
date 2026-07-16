@@ -704,7 +704,7 @@ export default function App() {
         <div className="login-modal-overlay" onClick={() => setShowLoginModal(false)}>
           <div className="login-modal-content" onClick={(e) => e.stopPropagation()}>
             <button className="login-modal-close" onClick={() => setShowLoginModal(false)}>&times;</button>
-            <Login onLogin={handleLogin} />
+            <Login onLogin={handleLogin} isModal={true} />
           </div>
         </div>
       )}
