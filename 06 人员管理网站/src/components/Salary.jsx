@@ -1421,15 +1421,10 @@ export default function Salary({
       <div className="header-bar">
         <h1 className="page-title">GPEC 薪酬核算与统计中心</h1>
         <div className="header-actions">
-          {activeSubTab === 'calculator' ? (
+          {activeSubTab === 'calculator' && (
             <button className="btn btn-secondary" onClick={downloadEmptyAdjustTemplate}>
               <Download size={16} />
               下载调整表模板
-            </button>
-          ) : (
-            <button className="btn btn-secondary" onClick={downloadTemplate}>
-              <Download size={16} />
-              下载发放模板
             </button>
           )}
           
