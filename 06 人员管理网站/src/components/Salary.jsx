@@ -968,17 +968,51 @@ export default function Salary({
         }
 
         const list = [];
+        const invalidRows = []; // 存储不合法工种的行
+        const currentRates = subRates[selectedSub] || {};
+        const allowedPositionsUpper = Object.keys(currentRates).map(k => k.toUpperCase().trim());
+
         ws.eachRow((row, rowNumber) => {
           if (rowNumber < 6) return;
+          
+          // 1. 严格以 Iqama 为唯一有效性数据行校验，沙特 Iqama 是一串 9 到 12 位的纯数字
+          const iqama = getCellValueAsString(row.getCell(3)).trim();
+          const isIqamaValid = /^\d{9,12}$/.test(iqama);
+          if (!isIqamaValid) {
+            // 跳过底部的批准签字栏、小计栏和空行
+            return;
+          }
           
           const name = row.getCell(2).value;
           if (!name) return;
           const nameStr = getCellValueAsString(row.getCell(2)).trim();
           if (!nameStr || nameStr === 'Name' || nameStr.toUpperCase().includes('TOTAL')) return;
           
-          const iqama = getCellValueAsString(row.getCell(3)).trim();
-          const rawPos = getCellValueAsString(row.getCell(4)).trim() || 'Labor';
+          const rawPos = getCellValueAsString(row.getCell(4)).trim();
+          if (!rawPos) return;
+
+          // 2. 严格根据合同工种识别单价，不允许任何模糊联想映射
+          const rawPosUpper = rawPos.toUpperCase().trim();
+          let matchedRate = 0;
+          let isRateMatched = false;
           
+          for (const key of Object.keys(currentRates)) {
+            if (key.toUpperCase().trim() === rawPosUpper) {
+              matchedRate = currentRates[key];
+              isRateMatched = true;
+              break;
+            }
+          }
+
+          // 如果工种完全不存在于合同中，记录错误
+          if (!isRateMatched) {
+            invalidRows.push({
+              rowNum: rowNumber,
+              name: nameStr,
+              position: rawPos
+            });
+          }
+
           let totalHours = 0;
           const col41Val = row.getCell(41).value;
           if (typeof col41Val === 'number') {
@@ -994,39 +1028,6 @@ export default function Salary({
             totalHours = sum;
           }
 
-          let matchedRate = 0;
-          const currentRates = subRates[selectedSub] || {};
-          
-          const normalizedPos = rawPos.toUpperCase();
-          let rateFound = false;
-          for (const key of Object.keys(currentRates)) {
-            if (key.toUpperCase() === normalizedPos) {
-              matchedRate = currentRates[key];
-              rateFound = true;
-              break;
-            }
-          }
-
-          if (!rateFound) {
-            if (normalizedPos.includes('HELP') || normalizedPos.includes('LABO')) {
-              matchedRate = currentRates['Labor'] || 12;
-            } else if (normalizedPos.includes('RIGG')) {
-              matchedRate = currentRates['Rigger'] || 16;
-            } else if (normalizedPos.includes('FORE')) {
-              matchedRate = currentRates['Foreman'] || 21;
-            } else if (normalizedPos.includes('WELD') || normalizedPos.includes('STEEL')) {
-              matchedRate = currentRates['Steel Fixer'] || 16;
-            } else if (normalizedPos.includes('CARP')) {
-              matchedRate = currentRates['Carpenter'] || 16;
-            } else if (normalizedPos.includes('MASO')) {
-              matchedRate = currentRates['Mason'] || 16;
-            } else if (normalizedPos.includes('ELEC')) {
-              matchedRate = currentRates['Electrician'] || 16;
-            } else {
-              matchedRate = 0;
-            }
-          }
-
           list.push({
             no: list.length + 1,
             name: nameStr.toUpperCase(),
@@ -1038,6 +1039,17 @@ export default function Salary({
             remark: ''
           });
         });
+
+        // 3. 如果发现任何工种不合规，直接弹出警告并阻断导入，绝对不计算错误数据
+        if (invalidRows.length > 0) {
+          const errMsg = `❌ 导入中断！在工时表中检测到以下员工的工种不存在于【${selectedSub}】的合同单价配置中：\n\n` +
+            invalidRows.map(err => `• 第 ${err.rowNum} 行：员工【${err.name}】的工种为【${err.position}】`).join('\n') +
+            `\n\n为了确保薪资核算的高精确性，请先修改 Excel 里的工种（如改为 Labor、Foreman 等），或先在上方单价配置面板中添加对应的工种后再尝试导入！`;
+          alert(errMsg);
+          setSubCalcEmployees([]);
+          setSubAttendanceFileName('');
+          return;
+        }
 
         if (list.length === 0) {
           addToast('⚠️ 未能解析到有效的工时明细，请确认 Excel 格式！', 'warning');
