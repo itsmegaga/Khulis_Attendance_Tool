@@ -541,8 +541,8 @@ class MergeEmployeeData:
         self.emp_id = emp_id
         self.name = ""
         self.dept = ""
-        # 考勤日期为列 1 到列 24
-        self.punches = {c: set() for c in range(1, 25)}
+        from collections import defaultdict
+        self.punches = defaultdict(set)
 
 def clean_swipe_times(val):
     if not val:
@@ -631,6 +631,24 @@ def extract_employees_from_bytes(file_bytes, logs):
             emp_data.name = emp_name
             emp_data.dept = emp_dept
             
+            # 动态扫描基本信息行下一行的日期行，检测所有包含合法号数的日期列
+            card_date_cols = []
+            if i + 1 < sheet.nrows:
+                date_row_vals = sheet.row_values(i + 1)
+                for c in range(1, len(date_row_vals)):
+                    val = date_row_vals[c]
+                    day_num = None
+                    if isinstance(val, (int, float)):
+                        day_num = int(val)
+                    else:
+                        val_str = str(val).strip()
+                        if val_str.endswith(".0"):
+                            val_str = val_str[:-2]
+                        if val_str.isdigit():
+                            day_num = int(val_str)
+                    if day_num is not None and 1 <= day_num <= 31:
+                        card_date_cols.append(c)
+                        
             i += 2
             while i < sheet.nrows:
                 next_row_values = sheet.row_values(i)
@@ -643,7 +661,7 @@ def extract_employees_from_bytes(file_bytes, logs):
                     i -= 1
                     break
                 
-                for c in range(1, 25):
+                for c in card_date_cols:
                     if c < len(next_row_values):
                         times = clean_swipe_times(next_row_values[c])
                         for t in times:
@@ -718,7 +736,7 @@ def merge_attendance_files():
                 
         date_to_col = {}
         header_row_vals = template_sheet.row_values(5)
-        for c in range(1, 25):
+        for c in range(1, len(header_row_vals)):
             cell_val = header_row_vals[c]
             day_num = None
             if isinstance(cell_val, float):
@@ -736,6 +754,8 @@ def merge_attendance_files():
                 if full_date_str:
                     date_to_col[full_date_str] = c
                     
+        template_date_cols = sorted(list(date_to_col.values()))
+        
         # 开始在内存中对所有前端解析到的员工数据进行合并去重
         merged_employees = []
         for emp in raw_employees:
@@ -822,7 +842,7 @@ def merge_attendance_files():
         
         # 写入活跃员工
         for emp in active_emps:
-            info_row_vals = [""] * 32
+            info_row_vals = [""] * template_sheet.ncols
             info_row_vals[4] = "工号："
             info_row_vals[5] = str(emp.emp_id)
             info_row_vals[10] = "姓名："
@@ -830,22 +850,22 @@ def merge_attendance_files():
             info_row_vals[22] = "部门："
             info_row_vals[23] = emp.dept
             
-            for c in range(32):
+            for c in range(template_sheet.ncols):
                 sheet.write(curr_row, c, info_row_vals[c], header_styles[c])
             curr_row += 1
             
-            for c in range(32):
+            for c in range(template_sheet.ncols):
                 sheet.write(curr_row, c, date_values[c], date_styles[c])
             curr_row += 1
             
-            max_punches = max(len(emp.punches[c]) for c in range(1, 25))
+            max_punches = max(len(emp.punches[c]) for c in template_date_cols) if template_date_cols else 0
             R = math.ceil(max_punches / 2)
             if R == 0:
                 R = 1
                 
             for ri in range(R):
-                punch_row_vals = [""] * 32
-                for c in range(1, 25):
+                punch_row_vals = [""] * template_sheet.ncols
+                for c in template_date_cols:
                     T = sorted(list(emp.punches[c]))
                     idx1 = 2 * ri
                     idx2 = 2 * ri + 1
@@ -857,7 +877,7 @@ def merge_attendance_files():
                     else:
                         punch_row_vals[c] = f"{T[idx1]}\n{T[idx2]}"
                         
-                for c in range(32):
+                for c in range(template_sheet.ncols):
                     sheet.write(curr_row, c, punch_row_vals[c], punch_styles[c])
                 curr_row += 1
                 
@@ -896,7 +916,7 @@ def merge_attendance_files():
             sheet2.row(r).height = 320
             sheet2.row(r).height_mismatch = True
             
-            has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
+            has_any_punch = any(len(emp.punches[c]) > 0 for c in template_date_cols) if template_date_cols else False
             status = "有" if has_any_punch else "无"
             status_style = yes_style if has_any_punch else no_style
             

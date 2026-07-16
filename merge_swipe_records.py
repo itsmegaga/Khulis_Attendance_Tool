@@ -43,8 +43,8 @@ class EmployeeData:
         self.emp_id = emp_id
         self.name = ""
         self.dept = ""
-        # 考勤日期为列 1 到列 24
-        self.punches = {c: set() for c in range(1, 25)}
+        from collections import defaultdict
+        self.punches = defaultdict(set)
 
 # 解析单元格内的多行打卡时间
 def clean_cell_times(val):
@@ -146,6 +146,24 @@ def extract_employees(file_path):
             emp_data.name = emp_name
             emp_data.dept = emp_dept
             
+            # 动态检测当前卡片的所有有效日期列
+            card_date_cols = []
+            if i + 1 < sheet.nrows:
+                date_row_vals = sheet.row_values(i + 1)
+                for c in range(1, len(date_row_vals)):
+                    val = date_row_vals[c]
+                    day_num = None
+                    if isinstance(val, (int, float)):
+                        day_num = int(val)
+                    else:
+                        val_str = str(val).strip()
+                        if val_str.endswith(".0"):
+                            val_str = val_str[:-2]
+                        if val_str.isdigit():
+                            day_num = int(val_str)
+                    if day_num is not None and 1 <= day_num <= 31:
+                        card_date_cols.append(c)
+            
             # 越过头部行及考勤日期行
             i += 2
             
@@ -162,8 +180,8 @@ def extract_employees(file_path):
                     i -= 1
                     break
                 
-                # 解析打卡记录 (1 到 24 日)
-                for c in range(1, 25):
+                # 仅循环已检测到的有效日期列
+                for c in card_date_cols:
                     if c < len(next_row_values):
                         times = clean_cell_times(next_row_values[c])
                         for t in times:
@@ -232,20 +250,20 @@ def main():
                     existing.name = emp.name
                 if emp.dept and not existing.dept:
                     existing.dept = emp.dept
-                for c in range(1, 25):
+                for c in emp.punches:
                     existing.punches[c].update(emp.punches[c])
             else:
                 new_emp = EmployeeData(emp.emp_id)
                 new_emp.name = emp.name
                 new_emp.dept = emp.dept
-                for c in range(1, 25):
+                for c in emp.punches:
                     new_emp.punches[c].update(emp.punches[c])
                 merged_employees.append(new_emp)
                 
     # 过滤出有实际打卡记录的员工
     active_emps = []
     for emp in merged_employees:
-        has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
+        has_any_punch = any(len(emp.punches[c]) > 0 for c in emp.punches)
         if has_any_punch:
             active_emps.append(emp)
             
@@ -262,35 +280,54 @@ def main():
     wb = xlutils.copy.copy(template_rb)
     sheet = wb.get_sheet(0)
     
-    # 提取第 4、5、12 行的列样式 (分别对应基本信息行、日期行和打卡记录行样式)
-    header_xf_indices = [template_sheet.cell_xf_index(4, c) for c in range(32)]
-    date_xf_indices = [template_sheet.cell_xf_index(5, c) for c in range(32)]
-    punch_xf_indices = [template_sheet.cell_xf_index(12, c) for c in range(32)]
+    # 动态检测模板里的有效列索引
+    template_date_cols = []
+    header_row_vals = template_sheet.row_values(5)
+    for c in range(1, len(header_row_vals)):
+        cell_val = header_row_vals[c]
+        day_num = None
+        if isinstance(cell_val, float):
+            day_num = int(cell_val)
+        elif isinstance(cell_val, int):
+            day_num = cell_val
+        else:
+            val_str = str(cell_val).strip()
+            if val_str.endswith(".0"):
+                val_str = val_str[:-2]
+            if val_str.isdigit():
+                day_num = int(val_str)
+        if day_num is not None and 1 <= day_num <= 31:
+            template_date_cols.append(c)
+            
+    # 提取列的样式 (分别对应基本信息行、日期行和打卡记录行样式，自适应 ncols)
+    header_xf_indices = [template_sheet.cell_xf_index(4, c) for c in range(template_sheet.ncols)]
+    date_xf_indices = [template_sheet.cell_xf_index(5, c) for c in range(template_sheet.ncols)]
+    punch_xf_indices = [template_sheet.cell_xf_index(12, c) for c in range(template_sheet.ncols)]
     
     header_styles = [global_style_list[idx] for idx in header_xf_indices]
     date_styles = [global_style_list[idx] for idx in date_xf_indices]
     punch_styles = [global_style_list[idx] for idx in punch_xf_indices]
     
     # 复制日期行单元格内容（第 5 行）
-    date_values = [template_sheet.cell_value(5, c) for c in range(32)]
+    date_values = [template_sheet.cell_value(5, c) for c in range(template_sheet.ncols)]
     
     # 清空 sheet 内原有的所有行数据，防止旧数据污染
     sheet._Worksheet__rows.clear()
     
-    # 写入表头 (Row 0 到 3) 单元格及其样式
+    # 写入表头 (Row 0 到 3) 单元格及其样式 (自适应 ncols)
     for r in range(4):
-        for c in range(32):
+        for c in range(template_sheet.ncols):
             val = template_sheet.cell_value(r, c)
             xf_idx = template_sheet.cell_xf_index(r, c)
             style = global_style_list[xf_idx]
             sheet.write(r, c, val, style)
-                
+            
     curr_row = 4
     
     # 写入每个活跃员工的数据卡片
     for emp in active_emps:
-        # 1. 写入员工基本信息行
-        info_row_vals = [""] * 32
+        # 1. 写入员工基本信息行 (自适应 ncols)
+        info_row_vals = [""] * template_sheet.ncols
         info_row_vals[4] = "工号："
         info_row_vals[5] = str(emp.emp_id)
         info_row_vals[10] = "姓名："
@@ -298,25 +335,25 @@ def main():
         info_row_vals[22] = "部门："
         info_row_vals[23] = emp.dept
         
-        for c in range(32):
+        for c in range(template_sheet.ncols):
             sheet.write(curr_row, c, info_row_vals[c], header_styles[c])
         curr_row += 1
         
-        # 2. 写入日期行
-        for c in range(32):
+        # 2. 写入日期行 (自适应 ncols)
+        for c in range(template_sheet.ncols):
             sheet.write(curr_row, c, date_values[c], date_styles[c])
         curr_row += 1
         
-        # 计算打卡记录行数 R
-        max_punches = max(len(emp.punches[c]) for c in range(1, 25))
+        # 计算打卡记录行数 R (动态有效列)
+        max_punches = max(len(emp.punches[c]) for c in template_date_cols) if template_date_cols else 0
         R = math.ceil(max_punches / 2)
         if R == 0:
             R = 1
             
-        # 3. 写入打卡记录行
+        # 3. 写入打卡记录行 (自适应 ncols)
         for ri in range(R):
-            punch_row_vals = [""] * 32
-            for c in range(1, 25):
+            punch_row_vals = [""] * template_sheet.ncols
+            for c in template_date_cols:
                 T = sorted(list(emp.punches[c]))
                 idx1 = 2 * ri
                 idx2 = 2 * ri + 1
@@ -329,7 +366,7 @@ def main():
                 else:
                     punch_row_vals[c] = f"{T[idx1]}\n{T[idx2]}"
                     
-            for c in range(32):
+            for c in range(template_sheet.ncols):
                 sheet.write(curr_row, c, punch_row_vals[c], punch_styles[c])
             curr_row += 1
             
@@ -351,10 +388,10 @@ def main():
     sheet2.col(3).width = 4000
     
     # 写入表头
-    headers = ['工号', '姓名', '部门', '有无打卡记录'] + [get_display_day(date_values[c]) for c in range(1, 25)]
+    headers = ['工号', '姓名', '部门', '有无打卡记录'] + [get_display_day(date_values[c]) for c in template_date_cols]
     
     # 日期列宽统一设置为 1500
-    for c_idx in range(24):
+    for c_idx in range(len(template_date_cols)):
         sheet2.col(4 + c_idx).width = 1500
         
     sheet2.row(0).height = 400
@@ -370,7 +407,7 @@ def main():
         sheet2.row(r).height = 320
         sheet2.row(r).height_mismatch = True
         
-        has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
+        has_any_punch = any(len(emp.punches[c]) > 0 for c in template_date_cols) if template_date_cols else False
         status = "有" if has_any_punch else "无"
         status_style = yes_style if has_any_punch else no_style
         
@@ -380,7 +417,7 @@ def main():
         sheet2.write(r, 3, status, status_style)
         
         # 写入每日工作小时数和高亮警示
-        for c in range(1, 25):
+        for c_idx, c in enumerate(template_date_cols):
             times = emp.punches[c]
             val = calc_work_hours(times)
             
@@ -390,7 +427,7 @@ def main():
             else:
                 cell_style = data_style
                 
-            sheet2.write(r, 4 + (c - 1), val, cell_style)
+            sheet2.write(r, 4 + c_idx, val, cell_style)
         
     # 保存合并表
     wb.save(output_file)
