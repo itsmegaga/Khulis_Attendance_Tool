@@ -964,20 +964,20 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
-  background-color: #0f172a; /* 高档深 slate 底色 */
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%); /* 温暖轻盈的浅灰白底色，与系统色调高度融合 */
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-/* 极光流动气泡 */
+/* 极光流动气泡 (浅色马卡龙风) */
 .aurora-glow {
   position: absolute;
   border-radius: 50%;
   filter: blur(120px);
-  opacity: 0.45;
-  mix-blend-mode: screen;
+  opacity: 0.08; /* 极轻柔透气 */
+  mix-blend-mode: multiply; /* 浅色自然叠加 */
   pointer-events: none;
   transition: all 1s ease;
 }
@@ -985,7 +985,7 @@ body {
 .aurora-1 {
   width: 500px;
   height: 500px;
-  background: radial-gradient(circle, #0284c7 0%, rgba(2, 132, 199, 0) 70%);
+  background: radial-gradient(circle, #0284c7 0%, rgba(2, 132, 199, 0) 70%); /* 天蓝 */
   top: -10%;
   left: 10%;
   animation: floatSlow 22s infinite alternate;
@@ -994,7 +994,7 @@ body {
 .aurora-2 {
   width: 600px;
   height: 600px;
-  background: radial-gradient(circle, #f97316 0%, rgba(249, 115, 22, 0) 70%);
+  background: radial-gradient(circle, #f59e0b 0%, rgba(245, 158, 11, 0) 70%); /* 金黄，比橙色温润 */
   bottom: -15%;
   right: 15%;
   animation: floatSlow 28s infinite alternate-reverse;
@@ -1003,7 +1003,7 @@ body {
 .aurora-3 {
   width: 400px;
   height: 400px;
-  background: radial-gradient(circle, #10b981 0%, rgba(16, 185, 129, 0) 70%);
+  background: radial-gradient(circle, #38bdf8 0%, rgba(56, 189, 248, 0) 70%); /* 淡蓝 */
   top: 40%;
   right: 30%;
   animation: floatSlow 18s infinite alternate;
@@ -1022,7 +1022,7 @@ body {
   left: 0;
   width: 100%;
   height: 100%;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1.5px, transparent 1.5px);
+  background-image: radial-gradient(rgba(15, 23, 42, 0.03) 1.5px, transparent 1.5px); /* 暗色微点 */
   background-size: 24px 24px;
   pointer-events: none;
 }
@@ -1035,25 +1035,27 @@ body {
   max-width: 90%;
   border-radius: 24px;
   padding: 3px; /* 留出炫光边框缝隙 */
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%);
-  box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%);
+  box-shadow: 0 30px 60px -15px rgba(15, 23, 42, 0.08); /* 柔和的环境散射阴影，而非沉重的黑色 */
   overflow: hidden;
 }
 
 .login-card-inner {
   position: relative;
-  background: #1e293b; /* 深 slate 纸质面 */
+  background: rgba(255, 255, 255, 0.75); /* 高端浅色半透明磨砂纸质面 */
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border-radius: 22px;
   padding: 40px 32px 32px;
   display: flex;
   flex-direction: column;
   align-items: center;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.6);
 }
 
 .login-card-inner.is-in-modal {
-  background: var(--bg-card); /* 弹窗内自适应亮/暗主题 background */
+  background: var(--bg-card); /* 弹窗内跟随组件原本的卡片色，完美融合 */
   border: none;
   padding: 30px 24px;
 }
@@ -1069,11 +1071,11 @@ body {
     from 180deg at 50% 50%,
     transparent 0deg,
     #0284c7 120deg,
-    #f97316 240deg,
+    #f59e0b 240deg,
     transparent 360deg
   );
   animation: rotateGlow 6s linear infinite;
-  opacity: 0.15;
+  opacity: 0.08; /* 在白色背景下采用极为克制优雅的透光度 */
   pointer-events: none;
   z-index: 0;
 }
@@ -1097,7 +1099,7 @@ body {
   transform: translate(-50%, -50%);
   width: 70px;
   height: 70px;
-  background: radial-gradient(circle, rgba(2, 132, 199, 0.4) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(2, 132, 199, 0.2) 0%, transparent 70%);
   filter: blur(8px);
   animation: pulseLogo 3s infinite alternate;
 }
@@ -1115,7 +1117,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 20px -5px rgba(2, 132, 199, 0.4);
+  box-shadow: 0 10px 20px -5px rgba(2, 132, 199, 0.2);
   z-index: 1;
 }
 
@@ -1134,29 +1136,21 @@ body {
   font-weight: 800;
   letter-spacing: -0.5px;
   margin-bottom: 6px;
-  color: #f8fafc; /* 全屏状态白色 */
+  color: var(--text-primary); /* 炭黑色，保持和网站字体一致 */
   z-index: 2;
 }
 
-.is-in-modal .login-title-new {
-  color: var(--text-primary); /* 弹窗内跟随主题色 */
-}
-
 .title-gradient-suffix {
-  background: linear-gradient(135deg, #38bdf8 0%, #f97316 100%);
+  background: linear-gradient(135deg, #0284c7 0%, #f59e0b 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .login-subtitle-new {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--text-secondary); /* 炭灰次级字色 */
   margin-bottom: 24px;
   z-index: 2;
-}
-
-.is-in-modal .login-subtitle-new {
-  color: var(--text-secondary);
 }
 
 /* 4. 输入框表单组与微交互 */
@@ -1177,12 +1171,8 @@ body {
 .form-label-custom {
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
-  text-align: left;
-}
-
-.is-in-modal .form-label-custom {
   color: var(--text-secondary);
+  text-align: left;
 }
 
 .input-wrapper-custom {
@@ -1194,31 +1184,25 @@ body {
 .input-icon-custom {
   position: absolute;
   left: 14px;
-  color: #64748b;
+  color: #8fa0b5;
   transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 .form-input-custom {
   width: 100%;
   padding: 12px 14px 12px 42px;
-  background-color: rgba(15, 23, 42, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.8); /* 纯净白色微透 */
+  border: 1px solid var(--border-color);
   border-radius: 12px;
-  color: #f1f5f9;
+  color: var(--text-primary);
   font-size: 14px;
   transition: all 0.3s ease;
-}
-
-.is-in-modal .form-input-custom {
-  background-color: var(--bg-main);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
 }
 
 .form-input-custom:focus {
   outline: none;
   border-color: #0284c7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.1);
 }
 
 /* 聚焦时前置图标的微跳跃交互 */
@@ -1227,7 +1211,7 @@ body {
 }
 
 .input-wrapper-custom:focus-within .input-icon-custom {
-  color: #38bdf8;
+  color: #0284c7;
   transform: scale(1.15) rotate(5deg);
 }
 
@@ -1249,12 +1233,12 @@ body {
   justify-content: center;
   gap: 8px;
   transition: all 0.2s ease;
-  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.15);
 }
 
 .btn-login-submit:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.35);
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.25);
   background: linear-gradient(135deg, #0284c7 0%, #0284c7 100%);
 }
 
@@ -1310,8 +1294,8 @@ body {
 /* 6. 其它提示及 Error Toast */
 .login-error-toast {
   width: 100%;
-  background-color: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.2);
+  background-color: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.15);
   color: #ef4444;
   padding: 10px 14px;
   border-radius: 10px;
@@ -1338,10 +1322,6 @@ body {
 .login-footer-hint {
   margin-top: 24px;
   font-size: 11px;
-  color: #64748b;
-  z-index: 2;
-}
-
-.is-in-modal .login-footer-hint {
   color: var(--text-muted);
+  z-index: 2;
 }
