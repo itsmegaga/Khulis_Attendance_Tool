@@ -193,7 +193,6 @@ export default function Salary({
     return getInitialDb();
   });
 
-  // 历史归档列表
   const [archivesList, setArchivesList] = useState(() => {
     try {
       const cached = localStorage.getItem('gepec_salary_calc_archives');
@@ -204,6 +203,29 @@ export default function Salary({
     }
   });
   const [selectedArchive, setSelectedArchive] = useState('current');
+
+  // ==========================================
+  // Freelancer 自动薪酬核算 States & Effects
+  // ==========================================
+  const [freeWorkDays, setFreeWorkDays] = useState(26);
+  const [isFreeSettleView, setIsFreeSettleView] = useState(false);
+  const [isFreeHistoricalView, setIsFreeHistoricalView] = useState(false);
+  const [freeSearchQuery, setFreeSearchQuery] = useState('');
+  
+  const [freeAttendanceFileName, setFreeAttendanceFileName] = useState('');
+  const [freeAttendanceFileSelected, setFreeAttendanceFileSelected] = useState(null);
+  const [freeAdjustFileName, setFreeAdjustFileName] = useState('');
+
+  const [freeArchivesList, setFreeArchivesList] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_freelancer_archives');
+      return cached ? Object.keys(JSON.parse(cached)).sort().reverse() : [];
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  });
+  const [selectedFreeArchive, setSelectedFreeArchive] = useState('current');
 
   // 全天候监听：强制外籍员工英文名字在录入、读取、导入时自动规范为大写字母
   useEffect(() => {
@@ -1525,13 +1547,60 @@ export default function Salary({
   // 实时模糊检索过滤后的员工配置列表
   // ==========================================
   const filteredCalcEmployees = useMemo(() => {
-    if (!searchQuery) return employeeData;
-    return employeeData.filter(emp => {
+    // 强制过滤排除 Freelancer
+    const base = employeeData.filter(emp => emp.type !== 'Freelancer');
+    if (!searchQuery) return base;
+    return base.filter(emp => {
       const name = String(emp.name || '').toLowerCase();
       const iqama = String(emp.iqama || '').toLowerCase();
       return name.includes(searchQuery.toLowerCase()) || iqama.includes(searchQuery.toLowerCase());
     });
   }, [employeeData, searchQuery]);
+
+  // ==========================================
+  // Freelancer 自动薪酬核算的员工过滤与合计
+  // ==========================================
+  const filteredFreeEmployees = useMemo(() => {
+    const base = employeeData.filter(emp => emp.type === 'Freelancer');
+    if (!freeSearchQuery) return base;
+    return base.filter(emp => {
+      const name = String(emp.name || '').toLowerCase();
+      const iqama = String(emp.iqama || '').toLowerCase();
+      return name.includes(freeSearchQuery.toLowerCase()) || iqama.includes(freeSearchQuery.toLowerCase());
+    });
+  }, [employeeData, freeSearchQuery]);
+
+  const freeTotals = useMemo(() => {
+    let sumBasic = 0, sumPerf = 0, sumHousing = 0, sumFood = 0, sumOther = 0, sumTotalSal = 0;
+    let sumShouldH = 0, sumActualH = 0, sumOtH = 0, sumBackpay = 0, sumBonus = 0, sumOtPay = 0;
+    let sumAbsent = 0, sumLeave = 0, sumAbsDeduct = 0, sumNetPay = 0;
+
+    filteredFreeEmployees.forEach(emp => {
+      sumBasic += emp.basic || 0;
+      sumPerf += emp.performance || 0;
+      sumHousing += emp.housing || 0;
+      sumFood += emp.food || 0;
+      sumOther += emp.other || 0;
+      sumTotalSal += emp.total_salary || 0;
+      
+      sumShouldH += emp.should_h || 0;
+      sumActualH += emp.actual_h || 0;
+      sumOtH += emp.ot_h || 0;
+      sumBackpay += emp.backpay || 0;
+      sumBonus += emp.bonus || 0;
+      sumOtPay += emp.ot_payment || 0;
+      sumAbsent += emp.absent_days || 0;
+      sumLeave += emp.leave_days || 0;
+      sumAbsDeduct += emp.abs_deduction || 0;
+      sumNetPay += emp.net_pay || 0;
+    });
+
+    return {
+      sumBasic, sumPerf, sumHousing, sumFood, sumOther, sumTotalSal,
+      sumShouldH, sumActualH, sumOtH, sumBackpay, sumBonus, sumOtPay,
+      sumAbsent, sumLeave, sumAbsDeduct, sumNetPay
+    };
+  }, [filteredFreeEmployees]);
 
   // 合计数据大表
   const totals = useMemo(() => {
@@ -2033,6 +2102,14 @@ export default function Salary({
         >
           <FileSpreadsheet size={16} />
           劳务分包商自动核算
+        </button>
+        <button 
+          className={`btn ${activeSubTab === 'freelancer' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveSubTab('freelancer')}
+          style={{ padding: '8px 16px', borderRadius: '8px' }}
+        >
+          <Plus size={16} />
+          Freelancer 自动核算
         </button>
       </div>
 
@@ -3306,6 +3383,608 @@ export default function Salary({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ==========================================
+          Tab 5: Freelancer 自动薪酬核算系统视图 (高维镜像新加模块)
+          ========================================== */}
+      {activeSubTab === 'freelancer' && (
+        <div style={{ marginTop: '20px' }}>
+          {/* 上方参数配置大盘 */}
+          <div className="stats-grid" style={{ marginBottom: '20px' }}>
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">当前 Freelancer 实发工资总计</div>
+                <div className="stat-value" style={{ color: 'var(--color-primary)' }}>
+                  {freeTotals.sumNetPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-primary)' }}>
+                <DollarSign size={22} />
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">起算正班标准天数</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+                  <input 
+                    type="number" 
+                    className="form-input" 
+                    style={{ width: '80px', padding: '4px 10px', height: '32px', fontSize: '0.9rem', fontWeight: 600 }}
+                    value={freeWorkDays}
+                    onChange={(e) => setFreeWorkDays(Number(e.target.value) || 26)}
+                    disabled={isFreeHistoricalView}
+                  />
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>天</span>
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-success)' }}>
+                <RefreshCw size={22} />
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">核算 Freelancer 员工数</div>
+                <div className="stat-value" style={{ color: 'var(--color-warning, #f59e0b)' }}>
+                  {filteredFreeEmployees.length} 人
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-warning, #f59e0b)' }}>
+                <TableProperties size={22} />
+              </div>
+            </div>
+          </div>
+
+          {/* 拖拽考勤与补发扣除 */}
+          {!isFreeHistoricalView && (
+            <div className="grid-2-1" style={{ gap: '20px', marginBottom: '20px' }}>
+              <div 
+                className="card"
+                style={{
+                  padding: '20px 24px',
+                  border: '2px dashed var(--border-color)',
+                  borderRadius: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  backgroundColor: 'rgba(250, 250, 250, 0.4)',
+                  position: 'relative'
+                }}
+                onDragOver={onFreeAttendanceDragOver}
+                onDrop={onFreeAttendanceDrop}
+              >
+                <Upload size={28} style={{ color: 'var(--color-primary)', marginBottom: '8px' }} />
+                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>
+                  {freeAttendanceFileName ? `📂 已加载考勤表: ${freeAttendanceFileName}` : `1. 拖入本月 Freelancer 考勤表 Excel`}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  或点击选择文件 (解析工时及计算加班)
+                </div>
+                <input 
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleFreeAttendanceFileSelect}
+                  style={{ display: 'none' }}
+                  id="free-att-upload"
+                />
+                <label htmlFor="free-att-upload" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, cursor: 'pointer' }}></label>
+              </div>
+
+              <div 
+                className="card"
+                style={{
+                  padding: '20px 24px',
+                  border: '2px dashed var(--border-color)',
+                  borderRadius: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  backgroundColor: 'rgba(250, 250, 250, 0.4)',
+                  position: 'relative'
+                }}
+                onDragOver={onFreeAdjustDrop} // 对齐 drag over 兜底
+                onDrop={onFreeAdjustDrop}
+              >
+                <Upload size={28} style={{ color: 'var(--color-success)', marginBottom: '8px' }} />
+                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>
+                  {freeAdjustFileName ? `📂 已加载调整表: ${freeAdjustFileName}` : `2. 拖入本月额外扣发/补发表 Excel`}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  或点击选择文件 (导入正负扣除额及备注)
+                </div>
+                <input 
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleFreeAdjustFileSelect}
+                  style={{ display: 'none' }}
+                  id="free-adj-upload"
+                />
+                <label htmlFor="free-adj-upload" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, cursor: 'pointer' }}></label>
+              </div>
+            </div>
+          )}
+
+          {/* 核算工作台数据大表 */}
+          <div className="card" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <div className="form-group" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>📁 账期选择/切换:</span>
+                  <select 
+                    className="filter-select"
+                    style={{ height: '32px', fontSize: '0.8rem', padding: '0 8px' }}
+                    value={selectedFreeArchive}
+                    onChange={handleFreeArchiveSwitch}
+                  >
+                    <option value="current">当前实时算薪核算工作台</option>
+                    {freeArchivesList.map(archive => (
+                      <option key={archive} value={archive}>{archive}</option>
+                    ))}
+                  </select>
+                </div>
+                
+                {selectedFreeArchive !== 'current' && (
+                  <span className="badge badge-warning" style={{ fontSize: '10px' }}>只读归档视图</span>
+                )}
+              </div>
+              
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>🔍</span>
+                <input 
+                  type="text" 
+                  placeholder="搜索姓名或居留证 (IQAMA)..." 
+                  value={freeSearchQuery}
+                  onChange={(e) => setFreeSearchQuery(e.target.value)}
+                  className="form-input"
+                  style={{ width: '220px', padding: '5px 12px', fontSize: '0.8rem', height: '30px' }}
+                />
+              </div>
+            </div>
+
+            <div className="calc-table-wrapper" style={{ overflowX: 'auto', maxHeight: '520px' }}>
+              <table className="calc-table">
+                <thead>
+                  {isFreeSettleView ? (
+                    <tr>
+                      <th rowSpan="2" style={{ zIndex: 12 }}>序号</th>
+                      <th rowSpan="2" style={{ zIndex: 12 }}>姓名 (Name)</th>
+                      <th rowSpan="2">用工类型</th>
+                      <th rowSpan="2">居留证 (IQAMA)</th>
+                      <th rowSpan="2">正常工时</th>
+                      
+                      <th colSpan="5" className="calc-settle-th">基础配置工资项 (Contract Rates)</th>
+                      <th rowSpan="2" className="calc-settle-th">合同总工资</th>
+                      
+                      <th colSpan="4" className="calc-settle-th">本月实际工时考核 (Time Sheet)</th>
+                      
+                      <th rowSpan="2" className="calc-settle-th">加班费 (OT Pay)</th>
+                      <th rowSpan="2" className="calc-settle-th">补发/扣除 (Adjust)</th>
+                      
+                      <th colSpan="3" className="calc-settle-th">请假缺勤扣罚项 (Deductions)</th>
+                      
+                      <th rowSpan="2" className="calc-settle-th" style={{ zIndex: 12 }}>实发薪资 (Net Pay)</th>
+                      <th rowSpan="2">备注 (Remark)</th>
+                      <th rowSpan="2">操作</th>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <th>序号</th>
+                      <th>姓名 (Name)</th>
+                      <th>用工类型</th>
+                      <th>居留证 (IQAMA)</th>
+                      <th>正常工时</th>
+                      <th>基本工资 (Basic)</th>
+                      <th>绩效工资 (Perf)</th>
+                      <th>住房补贴 (Housing)</th>
+                      <th>伙食补贴 (Food)</th>
+                      <th>其他补贴 (Other)</th>
+                      <th>合同总额</th>
+                      <th>备注 (Remark)</th>
+                      <th>操作</th>
+                    </tr>
+                  )}
+                  {isFreeSettleView && (
+                    <tr>
+                      <th className="calc-settle-th">基本工资</th>
+                      <th className="calc-settle-th">绩效</th>
+                      <th className="calc-settle-th">住房</th>
+                      <th className="calc-settle-th">伙食</th>
+                      <th className="calc-settle-th">其他</th>
+                      
+                      <th className="calc-settle-th">正班天数</th>
+                      <th className="calc-settle-th">实际上班工时</th>
+                      <th className="calc-settle-th">应上班工时</th>
+                      <th className="calc-settle-th">加班工时</th>
+                      
+                      <th className="calc-settle-th">旷工天数</th>
+                      <th className="calc-settle-th">请假天数</th>
+                      <th className="calc-settle-th">请假扣款</th>
+                    </tr>
+                  )}
+                </thead>
+                <tbody>
+                  {filteredFreeEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan="30" style={{ padding: '30px', color: 'var(--text-muted)' }}>暂无匹配的 Freelancer 员工数据</td>
+                    </tr>
+                  ) : (
+                    filteredFreeEmployees.map((emp, idx) => {
+                      const absoluteIndex = employeeData.findIndex(item => item.iqama === emp.iqama);
+                      const rowClass = 'calc-freelancer-row';
+                      
+                      if (isFreeSettleView) {
+                        const otClass = emp.ot_payment < 0 ? 'negative-val' : emp.ot_payment > 0 ? 'positive-val' : '';
+                        const netClass = emp.net_pay < 0 ? 'negative-val' : '';
+                        
+                        return (
+                          <tr key={idx} className={rowClass}>
+                            <td>{emp.no}</td>
+                            <td style={{ fontWeight: 600 }}>{emp.name}</td>
+                            <td>
+                              <span className="badge badge-warning" style={{ fontSize: '10px' }}>
+                                {emp.type || 'Freelancer'}
+                              </span>
+                            </td>
+                            <td><code>{emp.iqama}</code></td>
+                            <td>{emp.normal_h}</td>
+                            
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.basic}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'basic', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.performance}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'performance', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.housing}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'housing', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.food}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'food', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.other}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'other', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td" style={{ fontWeight: 600 }}>{emp.total_salary?.toFixed(2)}</td>
+                            
+                            <td className="calc-settle-td">{freeWorkDays}</td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.actual_h || 0}
+                                style={{ width: '50px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'actual_h', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">{emp.should_h}</td>
+                            <td className="calc-settle-td" style={{ fontWeight: 600 }}>{emp.ot_h >= 0 ? `+${emp.ot_h}` : emp.ot_h}</td>
+                            
+                            <td className={`calc-settle-td ${otClass}`} style={{ fontWeight: 700 }}>{emp.ot_payment?.toFixed(2)}</td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.backpay || 0}
+                                style={{ width: '55px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'backpay', e.target.value)}
+                              />
+                            </td>
+                            
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.absent_days || 0}
+                                style={{ width: '40px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'absent_days', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.leave_days || 0}
+                                style={{ width: '40px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'leave_days', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">{emp.abs_deduction?.toFixed(2)}</td>
+                            <td className={`calc-settle-td ${netClass}`} style={{ fontWeight: 700, fontSize: '0.88rem' }}>{emp.net_pay?.toFixed(2)}</td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.remark || ''}
+                                style={{ width: '130px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'remark', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <button 
+                                className="btn btn-secondary btn-sm"
+                                style={{ color: 'var(--color-danger, #ef4444)', border: 'none', background: 'none' }}
+                                disabled={isFreeHistoricalView}
+                                onClick={() => handleDeleteEmployee(absoluteIndex)}
+                              >
+                                🗑️ 离职
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      } else {
+                        return (
+                          <tr key={idx} className={rowClass}>
+                            <td>{emp.no}</td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.name || ''}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'name', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <select 
+                                className="calc-table-input" 
+                                value={emp.type || ''}
+                                style={{ width: '90px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'type', e.target.value)}
+                              >
+                                <option value="Freelancer">Freelancer</option>
+                                <option value="">GPEC</option>
+                              </select>
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input"
+                                value={emp.iqama || ''}
+                                style={{ width: '100px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'iqama', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.normal_h || 10}
+                                min="6" max="12"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'normal_h', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.basic}
+                                step="100"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'basic', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.performance}
+                                step="100"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'performance', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.housing}
+                                step="100"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'housing', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.food}
+                                step="50"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'food', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.other}
+                                step="50"
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'other', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ fontWeight: 600 }}>{(emp.basic + emp.performance + emp.housing + emp.food + emp.other).toFixed(2)}</td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.remark || ''}
+                                style={{ width: '130px' }}
+                                disabled={isFreeHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'remark', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <button 
+                                className="btn btn-secondary btn-sm"
+                                style={{ color: 'var(--color-danger, #ef4444)', border: 'none', background: 'none' }}
+                                disabled={isFreeHistoricalView}
+                                onClick={() => handleDeleteEmployee(absoluteIndex)}
+                              >
+                                🗑️ 离职
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+                    })
+                  )}
+                  {/* 合计行 */}
+                  {filteredFreeEmployees.length > 0 && (
+                    <tr className="calc-totals-tr">
+                      {isFreeSettleView ? (
+                        <>
+                          <td>-</td>
+                          <td style={{ textAlign: 'left' }}><strong>合计 (Totals)</strong></td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>{freeTotals.sumBasic.toFixed(2)}</td>
+                          <td>{freeTotals.sumPerf.toFixed(2)}</td>
+                          <td>{freeTotals.sumHousing.toFixed(2)}</td>
+                          <td>{freeTotals.sumFood.toFixed(2)}</td>
+                          <td>{freeTotals.sumOther.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700 }}>{freeTotals.sumTotalSal.toFixed(2)}</td>
+                          <td>{freeTotals.sumShouldH}</td>
+                          <td>{freeTotals.sumActualH}</td>
+                          <td style={{ fontWeight: 700 }}>{freeTotals.sumOtH >= 0 ? `+${freeTotals.sumOtH}` : freeTotals.sumOtH}</td>
+                          <td>{freeTotals.sumBackpay.toFixed(2)}</td>
+                          <td>0.00</td>
+                          <td style={{ fontWeight: 700 }} className={freeTotals.sumOtPay < 0 ? 'negative-val' : ''}>{freeTotals.sumOtPay.toFixed(2)}</td>
+                          <td>{freeTotals.sumAbsent.toFixed(1)}</td>
+                          <td>{freeTotals.sumLeave.toFixed(1)}</td>
+                          <td>{freeTotals.sumAbsDeduct.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700, fontSize: '0.88rem' }} className={freeTotals.sumNetPay < 0 ? 'negative-val' : ''}>{freeTotals.sumNetPay.toFixed(2)}</td>
+                          <td>-</td>
+                          <td>-</td>
+                        </>
+                      ) : (
+                        <>
+                          <td>-</td>
+                          <td style={{ textAlign: 'left' }}><strong>合计 (Totals)</strong></td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>{freeTotals.sumBasic.toFixed(2)}</td>
+                          <td>{freeTotals.sumPerf.toFixed(2)}</td>
+                          <td>{freeTotals.sumHousing.toFixed(2)}</td>
+                          <td>{freeTotals.sumFood.toFixed(2)}</td>
+                          <td>{freeTotals.sumOther.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700 }}>{freeTotals.sumTotalSal.toFixed(2)}</td>
+                          <td>-</td>
+                          <td>-</td>
+                        </>
+                      )}
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 大表底部操作 */}
+            {!isFreeHistoricalView && !isFreeSettleView && (
+              <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                <button 
+                  className="btn btn-secondary"
+                  onClick={handleAddNewEmployee}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem' }}
+                >
+                  ➕ 新增 Freelancer 行
+                </button>
+              </div>
+            )}
+            
+            {/* 固化与导出大栏 */}
+            {isFreeSettleView && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '14px', flexWrap: 'wrap', gap: '12px' }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button className="btn btn-secondary" onClick={handleResetFreeCalculation} style={{ padding: '6px 14px', fontSize: '0.78rem' }}>
+                    🔄 重置并清空本次考勤数据
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {!isFreeHistoricalView && (
+                    <button className="btn btn-primary" onClick={archiveFreeCurrentMonth} style={{ padding: '6px 16px', fontSize: '0.78rem' }}>
+                      💾 锁定本次计算并存档为月度工资
+                    </button>
+                  )}
+                  <button className="btn btn-secondary" onClick={handleFreeCalculatorExport} style={{ padding: '6px 16px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <FileSpreadsheet size={14} />
+                    导出 Freelancer 算薪工资表
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 实时修改悬浮提示保存条 */}
+          {!isFreeHistoricalView && hasDbChanges && (
+            <div className="calc-save-banner">
+              <span>⚠️ Freelancer 员工工资配置数据库有未同步改动（基本薪资/补贴/新增/离职）</span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button 
+                  className="btn btn-primary"
+                  onClick={handleSaveCalculationDb}
+                  style={{ padding: '5px 14px', fontSize: '0.78rem' }}
+                >
+                  💾 同步并保存基础数据库改动
+                </button>
+                <button 
+                  className="btn btn-secondary"
+                  onClick={handleCancelCalculationDb}
+                  style={{ padding: '5px 14px', fontSize: '0.78rem' }}
+                >
+                  放弃改动
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
