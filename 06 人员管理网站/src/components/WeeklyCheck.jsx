@@ -14,17 +14,19 @@ import {
 import ExcelJS from 'exceljs';
 
 const DEPARTMENTS = [
-  '安全部', '质环部', '物资部', '综合部', '土建工区', '电气工区', '机务工区', '综合工区', '升压站'
+  'HSE', 'QAQC', 'Procurement', 'Admin', 'Civil', 'Electrical', 'Mechanical', 'Comprehensive', 'Substation'
 ];
 
 export default function WeeklyCheck({ 
   personnelList, 
+  mobilisationList = [],
   onConfirmReconciliation,
   addToast
 }) {
   // 临时保存录入/上传的盘点名单
   const [reconList, setReconList] = useState([]); // [{ name, position, iqama, company, department }]
-  const [selectedDept, setSelectedDept] = useState('安全部');
+  const [selectedDept, setSelectedDept] = useState('HSE');
+  const [isDragOver, setIsDragOver] = useState(false);
   
   // 用于手动添加人员的表单
   const [manualPerson, setManualPerson] = useState({ name: '', position: '', iqama: '', company: '' });
@@ -32,6 +34,38 @@ export default function WeeklyCheck({
   // 比对视图状态
   const [showDiff, setShowDiff] = useState(false);
   const [selectedDiffs, setSelectedDiffs] = useState({}); // { diffId: boolean }
+  
+  // 减少人员的退场日期
+  const [leftDates, setLeftDates] = useState({}); // { iqama: 'YYYY-MM-DD' }
+  
+  // 差异清单的行内编辑状态
+  const [editingDiffCell, setEditingDiffCell] = useState(null); // { iqama, field }
+  const [diffEditValue, setDiffEditValue] = useState('');
+
+  const startDiffEdit = (iqama, field, currentValue) => {
+    setEditingDiffCell({ iqama, field });
+    setDiffEditValue(currentValue || '');
+  };
+
+  const saveDiffEdit = (iqama, field, directValue) => {
+    if (!editingDiffCell) return;
+    const valToSave = (directValue !== undefined ? directValue : diffEditValue).trim();
+    
+    if (field === 'leftDate') {
+      setLeftDates(prev => ({ ...prev, [iqama]: valToSave }));
+    } else {
+      setReconList(prev => prev.map(item => {
+        if (item.iqama === iqama) {
+          return { ...item, [field]: valToSave };
+        }
+        return item;
+      }));
+    }
+    
+    setEditingDiffCell(null);
+  };
+
+  const isEditingCell = (iqama, field) => editingDiffCell && editingDiffCell.iqama === iqama && editingDiffCell.field === field;
 
   // 1. 下载周盘点模板 Excel
   const downloadTemplate = async () => {
@@ -87,11 +121,40 @@ export default function WeeklyCheck({
     addToast('盘点模板下载成功', 'success');
   };
 
-  // 2. 解析上传的 Excel
-  const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // 鲁棒的提取单元格纯文本值的函数，规避 [object Object]
+  const getCellValueAsString = (cell) => {
+    const val = cell.value;
+    if (val === null || val === undefined) return '';
 
+    if (typeof val === 'object') {
+      if (val instanceof Date) {
+        return val.toISOString().split('T')[0];
+      }
+      if (val.richText !== undefined) {
+        return val.richText.map(t => t.text || '').join('');
+      }
+      if (val.text !== undefined) {
+        if (val.text && typeof val.text === 'object' && val.text.richText) {
+          return val.text.richText.map(t => t.text || '').join('');
+        }
+        return String(val.text);
+      }
+      if (val.result !== undefined) {
+        if (val.result instanceof Date) {
+          return val.result.toISOString().split('T')[0];
+        }
+        if (typeof val.result === 'object') {
+          return getCellValueAsString({ value: val.result });
+        }
+        return String(val.result);
+      }
+      return '';
+    }
+    return String(val).trim();
+  };
+
+  // 提取通用的 Excel 加载与解析流
+  const parseAndImportExcelFile = async (file) => {
     try {
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(file);
@@ -102,7 +165,6 @@ export default function WeeklyCheck({
       // A. 多 Sheet 模式：Sheet 名为 DEPARTMENTS 中的一项
       // B. 单 Sheet 模式：只有一个 Sheet，且表头中带有“部门”列
       const sheetNames = workbook.worksheets.map(w => w.name);
-      
       const hasDeptSheets = sheetNames.some(name => DEPARTMENTS.includes(name));
 
       if (hasDeptSheets) {
@@ -114,17 +176,17 @@ export default function WeeklyCheck({
           // 解析数据
           worksheet.eachRow((row, rowNumber) => {
             if (rowNumber === 1) return; // 跳过表头
-            const name = row.getCell(1).value?.toString() || '';
-            const position = row.getCell(2).value?.toString() || '';
-            const iqama = row.getCell(3).value?.toString() || '';
-            const company = row.getCell(4).value?.toString() || '';
+            const name = getCellValueAsString(row.getCell(1));
+            const position = getCellValueAsString(row.getCell(2));
+            const iqama = getCellValueAsString(row.getCell(3));
+            const company = getCellValueAsString(row.getCell(4));
 
-            if (iqama.trim()) {
+            if (iqama) {
               importedData.push({
-                name: name.trim(),
-                position: position.trim(),
-                iqama: iqama.trim(),
-                company: company.trim(),
+                name: name,
+                position: position,
+                iqama: iqama,
+                company: company,
                 department: deptName
               });
             }
@@ -135,19 +197,19 @@ export default function WeeklyCheck({
         const worksheet = workbook.worksheets[0];
         worksheet.eachRow((row, rowNumber) => {
           if (rowNumber === 1) return; // 忽略表头
-          const name = row.getCell(1).value?.toString() || '';
-          const position = row.getCell(2).value?.toString() || '';
-          const iqama = row.getCell(3).value?.toString() || '';
-          const company = row.getCell(4).value?.toString() || '';
-          const department = row.getCell(5).value?.toString() || '';
+          const name = getCellValueAsString(row.getCell(1));
+          const position = getCellValueAsString(row.getCell(2));
+          const iqama = getCellValueAsString(row.getCell(3));
+          const company = getCellValueAsString(row.getCell(4));
+          const department = getCellValueAsString(row.getCell(5));
 
-          if (iqama.trim()) {
+          if (iqama) {
             importedData.push({
-              name: name.trim(),
-              position: position.trim(),
-              iqama: iqama.trim(),
-              company: company.trim(),
-              department: DEPARTMENTS.includes(department.trim()) ? department.trim() : '综合部' // 兜底
+              name: name,
+              position: position,
+              iqama: iqama,
+              company: company,
+              department: DEPARTMENTS.includes(department) ? department : '' // 未匹配到部门时置空
             });
           }
         });
@@ -172,6 +234,38 @@ export default function WeeklyCheck({
       console.error(error);
       addToast('解析 Excel 失败，请检查文件格式！', 'error');
     }
+  };
+
+  // 2. 解析上传的 Excel
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await parseAndImportExcelFile(file);
+    e.target.value = '';
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragOver(false);
+  };
+
+  const handleDrop = async (e) => {
+    e.preventDefault();
+    setIsDragOver(false);
+
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+
+    if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+      addToast('请上传标准的 Excel 格式文件！', 'error');
+      return;
+    }
+
+    await parseAndImportExcelFile(file);
   };
 
   // 手动添加至当前部门
@@ -243,20 +337,53 @@ export default function WeeklyCheck({
     reconList.forEach(reconPerson => {
       const mainPerson = personnelList.find(p => p.iqama === reconPerson.iqama);
       if (!mainPerson || mainPerson.onJobStatus === 'Off') {
+        const mobPerson = (mobilisationList || []).find(mob => mob.iqama === reconPerson.iqama);
+        const entryDate = reconPerson.entryDate || (mobPerson ? mobPerson.entryDate : '') || new Date().toISOString().split('T')[0];
+        
+        // 依据当前周度比对及同步的系统时间确定备注里的月日（如 7月12日）
+        let formattedComment = '周度盘点自动录入';
+        try {
+          const riyadhDateStr = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Riyadh' }); // 格式如 "2026/7/12"
+          const parts = riyadhDateStr.split('/');
+          if (parts.length === 3) {
+            const m = parseInt(parts[1], 10);
+            const d = parseInt(parts[2], 10);
+            formattedComment = `${m}月${d}日周度盘点自动录入`;
+          }
+        } catch(err) {
+          const today = new Date();
+          const m = today.getMonth() + 1;
+          const d = today.getDate();
+          formattedComment = `${m}月${d}日周度盘点自动录入`;
+        }
+
+        const originalDesc = reconPerson.onJobDescription || '';
+        const finalDesc = originalDesc ? `${formattedComment} | ${originalDesc}` : formattedComment;
+
+        const hasMob = !!mobPerson;
+        const detailsText = hasMob 
+          ? `已关联安全培训暂存数据 (已自动提取护照、国籍并默认填为福里斯项目)`
+          : `主表无此人员。暂存库未匹配到该人员的安全培训记录，请核对！`;
+
         diffs.push({
           id: `add_${reconPerson.iqama}`,
           type: '新增',
           iqama: reconPerson.iqama,
           name: reconPerson.name,
-          details: `主表无此在职人员，将在审核后以在职状态录入主表 (部门: ${reconPerson.department})`,
+          details: detailsText,
           changeKey: 'status',
           before: mainPerson ? '离职 (Off)' : '无记录',
-          after: '在职 (On)',
+          after: '在职 (On)', // 在职状态展示
           tempPerson: {
             ...reconPerson,
+            passport: mobPerson ? mobPerson.passport : (reconPerson.passport || ''),
+            nationality: mobPerson ? mobPerson.nationality : (reconPerson.nationality || ''),
+            company: mobPerson ? mobPerson.company : (reconPerson.company || ''),
+            department: mobPerson ? mobPerson.department : (reconPerson.department || ''),
             onJobStatus: 'On',
-            entryDate: new Date().toISOString().split('T')[0],
-            onJobDescription: '周盘点系统自动录入'
+            entryDate: entryDate,
+            project: '福里斯',
+            onJobDescription: finalDesc
           }
         });
       }
@@ -265,6 +392,24 @@ export default function WeeklyCheck({
     // 2. 查找【减少人员】：主表在职，但盘点名单无
     personnelList.forEach(mainPerson => {
       if (mainPerson.onJobStatus === 'On' && !reconMap.has(mainPerson.iqama)) {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const leftDate = leftDates[mainPerson.iqama] || todayStr;
+        
+        let formattedComment = '周盘点数据缺失退场';
+        try {
+          const parts = leftDate.split('-');
+          if (parts.length === 3) {
+            const m = parseInt(parts[1], 10);
+            const d = parseInt(parts[2], 10);
+            formattedComment = `${m}月${d}日数据盘点退场`;
+          }
+        } catch(err) {
+          console.error(err);
+        }
+
+        const oldDesc = mainPerson.onJobDescription || '';
+        const newDesc = oldDesc ? `${oldDesc} | ${leftDate} ${formattedComment}` : `${leftDate} ${formattedComment}`;
+
         diffs.push({
           id: `remove_${mainPerson.iqama}`,
           type: '减少',
@@ -274,10 +419,12 @@ export default function WeeklyCheck({
           changeKey: 'status',
           before: '在职 (On)',
           after: '离职 (Off)',
+          leftDate: leftDate,
           tempPerson: {
             ...mainPerson,
             onJobStatus: 'Off',
-            onJobDescription: `${new Date().toLocaleDateString()} 周盘点缺失，自动退场`
+            project: '退场',
+            onJobDescription: newDesc
           }
         });
       }
@@ -628,7 +775,13 @@ export default function WeeklyCheck({
             <div className="card" style={{ marginBottom: '24px' }}>
               <h3 style={{ marginBottom: '16px' }}>导入盘点文件</h3>
               
-              <div className="upload-zone" onClick={() => document.getElementById('excel-file-input').click()}>
+              <div 
+                className={`upload-zone ${isDragOver ? 'dragover' : ''}`}
+                onClick={() => document.getElementById('excel-file-input').click()}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+              >
                 <Upload className="upload-icon" size={32} />
                 <div className="upload-text">点击或拖拽 Excel 文件上传</div>
                 <div className="upload-hint">支持多 Sheet 部门表或单 Sheet 带部门列</div>
@@ -769,14 +922,187 @@ export default function WeeklyCheck({
                         <td>
                           <span className={`badge ${typeBadgeClass}`}>{diff.type}</span>
                         </td>
-                        <td style={{ fontWeight: '600' }}>{diff.name}</td>
+                        <td 
+                          className={diff.type !== '减少' ? 'editable-cell' : ''}
+                          onClick={() => diff.type !== '减少' && startDiffEdit(diff.iqama, 'name', diff.name)}
+                          style={{ fontWeight: '600' }}
+                        >
+                          {isEditingCell(diff.iqama, 'name') ? (
+                            <input
+                              className="cell-input"
+                              value={diffEditValue}
+                              onChange={e => setDiffEditValue(e.target.value)}
+                              onBlur={() => saveDiffEdit(diff.iqama, 'name')}
+                              onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'name')}
+                              autoFocus
+                            />
+                          ) : (
+                            diff.name
+                          )}
+                        </td>
                         <td>{diff.iqama}</td>
-                        <td style={{ color: 'var(--text-secondary)' }}>{diff.details}</td>
+                        <td style={{ color: 'var(--text-secondary)' }}>
+                          {diff.type === '新增' ? (() => {
+                            const reconPerson = reconList.find(p => p.iqama === diff.iqama);
+                            if (!reconPerson) return diff.details;
+                            const todayStr = new Date().toISOString().split('T')[0];
+                            return (
+                              <span>
+                                主表无此在职人员，将在审核后以在职状态录入主表 (
+                                公司: {isEditingCell(diff.iqama, 'company') ? (
+                                  <input 
+                                    className="cell-input" 
+                                    style={{ width: '90px', display: 'inline-block' }}
+                                    value={diffEditValue} 
+                                    onChange={e => setDiffEditValue(e.target.value)}
+                                    onBlur={() => saveDiffEdit(diff.iqama, 'company')}
+                                    onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'company')}
+                                    autoFocus 
+                                  />
+                                ) : (
+                                  <strong 
+                                    className="editable-cell" 
+                                    style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
+                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'company', reconPerson.company); }}
+                                  >
+                                    {reconPerson.company || '留空'}
+                                  </strong>
+                                )}
+                                , 部门: {isEditingCell(diff.iqama, 'department') ? (
+                                  <select
+                                    className="cell-input"
+                                    style={{ width: '100px', display: 'inline-block', padding: '1px' }}
+                                    value={diffEditValue}
+                                    onChange={e => saveDiffEdit(diff.iqama, 'department', e.target.value)}
+                                    onBlur={() => setEditingDiffCell(null)}
+                                    autoFocus
+                                  >
+                                    <option value="">选择部门</option>
+                                    {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
+                                  </select>
+                                ) : (
+                                  <strong 
+                                    className="editable-cell" 
+                                    style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
+                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'department', reconPerson.department); }}
+                                  >
+                                    {reconPerson.department || '留空'}
+                                  </strong>
+                                )}
+                                , 职位: {isEditingCell(diff.iqama, 'position') ? (
+                                  <input 
+                                    className="cell-input" 
+                                    style={{ width: '100px', display: 'inline-block' }}
+                                    value={diffEditValue} 
+                                    onChange={e => setDiffEditValue(e.target.value)}
+                                    onBlur={() => saveDiffEdit(diff.iqama, 'position')}
+                                    onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'position')}
+                                    autoFocus 
+                                  />
+                                ) : (
+                                  <strong 
+                                    className="editable-cell" 
+                                    style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
+                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'position', reconPerson.position); }}
+                                  >
+                                    {reconPerson.position || '留空'}
+                                  </strong>
+                                )}
+                                , 入场时间: {isEditingCell(diff.iqama, 'entryDate') ? (
+                                  <input 
+                                    type="date"
+                                    className="cell-input" 
+                                    style={{ width: '130px', display: 'inline-block' }}
+                                    value={diffEditValue} 
+                                    onChange={e => setDiffEditValue(e.target.value)}
+                                    onBlur={() => saveDiffEdit(diff.iqama, 'entryDate')}
+                                    onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'entryDate')}
+                                    autoFocus 
+                                  />
+                                ) : (
+                                  <strong 
+                                    className="editable-cell" 
+                                    style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
+                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'entryDate', reconPerson.entryDate || todayStr); }}
+                                  >
+                                    {reconPerson.entryDate || todayStr}
+                                  </strong>
+                                )}
+                                )
+                              </span>
+                            );
+                          })() : diff.type === '减少' ? (
+                            <span>
+                              主表目前在职，但盘点表缺失。确认后将置为离职并退场 (
+                              退场日期: {isEditingCell(diff.iqama, 'leftDate') ? (
+                                <input 
+                                  type="date"
+                                  className="cell-input" 
+                                  style={{ width: '130px', display: 'inline-block' }}
+                                  value={diffEditValue} 
+                                  onChange={e => setDiffEditValue(e.target.value)}
+                                  onBlur={() => saveDiffEdit(diff.iqama, 'leftDate')}
+                                  onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'leftDate')}
+                                  autoFocus 
+                                />
+                              ) : (
+                                <strong 
+                                  className="editable-cell" 
+                                  style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
+                                  onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'leftDate', diff.leftDate); }}
+                                >
+                                  {diff.leftDate}
+                                </strong>
+                              )}
+                              )
+                            </span>
+                          ) : diff.details}
+                        </td>
                         <td style={{ textDecoration: diff.type === '减少' ? 'none' : 'line-through', color: 'var(--color-danger)' }}>
                           {diff.before}
                         </td>
-                        <td style={{ fontWeight: '600', color: 'var(--color-success)' }}>
-                          {diff.after}
+                        <td 
+                          className={(diff.type === '职位变更' || diff.type === '公司变更' || diff.type === '部门变更') ? 'editable-cell' : ''}
+                          onClick={() => {
+                            if (diff.type === '职位变更') startDiffEdit(diff.iqama, 'position', diff.after);
+                            if (diff.type === '公司变更') startDiffEdit(diff.iqama, 'company', diff.after);
+                            if (diff.type === '部门变更') startDiffEdit(diff.iqama, 'department', diff.after);
+                          }}
+                          style={{ fontWeight: '600', color: 'var(--color-success)' }}
+                        >
+                          {diff.type === '职位变更' && isEditingCell(diff.iqama, 'position') ? (
+                            <input
+                              className="cell-input"
+                              value={diffEditValue}
+                              onChange={e => setDiffEditValue(e.target.value)}
+                              onBlur={() => saveDiffEdit(diff.iqama, 'position')}
+                              onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'position')}
+                              autoFocus
+                            />
+                          ) : diff.type === '公司变更' && isEditingCell(diff.iqama, 'company') ? (
+                            <input
+                              className="cell-input"
+                              value={diffEditValue}
+                              onChange={e => setDiffEditValue(e.target.value)}
+                              onBlur={() => saveDiffEdit(diff.iqama, 'company')}
+                              onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'company')}
+                              autoFocus
+                            />
+                          ) : diff.type === '部门变更' && isEditingCell(diff.iqama, 'department') ? (
+                            <select
+                              className="cell-input"
+                              style={{ padding: '2px' }}
+                              value={diffEditValue}
+                              onChange={e => saveDiffEdit(diff.iqama, 'department', e.target.value)}
+                              onBlur={() => setEditingDiffCell(null)}
+                              autoFocus
+                            >
+                              <option value="">选择部门</option>
+                              {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          ) : (
+                            diff.after
+                          )}
                         </td>
                       </tr>
                     );

@@ -24,7 +24,7 @@ export default function Login({ onLogin }) {
         <div className="login-logo">
           <SunDim size={32} className="icon-rotate" />
         </div>
-        <h2 className="login-title">光伏项目人员与薪酬管理系统</h2>
+        <h2 className="login-title">Khulis 人员与薪酬管理系统</h2>
         <p className="login-subtitle">综合部数据管理中心 (Admin Control)</p>
         
         {error && (

@@ -10,7 +10,10 @@ import {
   Users, 
   UserCheck, 
   UserX,
-  Briefcase
+  Briefcase,
+  UserMinus,
+  Download,
+  Upload
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
@@ -19,8 +22,221 @@ export default function PersonnelList({
   onAddPersonnel, 
   onUpdatePersonnel, 
   onDeletePersonnel,
+  onImportPersonnel,
   addToast
 }) {
+  // 导入 Excel 引用
+  const importInputRef = React.useRef(null);
+
+  // 退场人员弹窗状态
+  const [isOffModalOpen, setIsOffModalOpen] = useState(false);
+  const [offForm, setOffForm] = useState({
+    iqama: '',
+    destinationProject: '退场',
+    offDate: new Date().toISOString().split('T')[0],
+    description: ''
+  });
+  const [offSearchTerm, setOffSearchTerm] = useState('');
+
+  // 过滤在职员工供退场选择
+  const activePersonnel = useMemo(() => {
+    return personnelList.filter(p => p.onJobStatus === 'On');
+  }, [personnelList]);
+
+  // 根据搜索过滤在职员工
+  const filteredActivePersonnel = useMemo(() => {
+    if (!offSearchTerm.trim()) return activePersonnel;
+    return activePersonnel.filter(p => 
+      (p.name || '').toLowerCase().includes(offSearchTerm.toLowerCase()) ||
+      (p.iqama || '').includes(offSearchTerm)
+    );
+  }, [activePersonnel, offSearchTerm]);
+
+  // 处理退场登记确认
+  const handleOffSubmit = (e) => {
+    e.preventDefault();
+    if (!offForm.iqama) {
+      addToast('请选择要办理退场的人员！', 'error');
+      return;
+    }
+
+    const person = personnelList.find(p => p.iqama === offForm.iqama);
+    if (!person) return;
+
+    const descString = `${offForm.offDate} 退场至 ${offForm.destinationProject}${offForm.description.trim() ? ` (备注: ${offForm.description.trim()})` : ''}`;
+    const newDesc = person.onJobDescription
+      ? `${person.onJobDescription} | ${descString}`
+      : descString;
+
+    onUpdatePersonnel(offForm.iqama, {
+      onJobStatus: 'Off',
+      project: offForm.destinationProject,
+      onJobDescription: newDesc
+    });
+
+    addToast(`人员 ${person.name} 退场登记成功！`, 'success');
+    setIsOffModalOpen(false);
+    setOffForm({
+      iqama: '',
+      destinationProject: '退场',
+      offDate: new Date().toISOString().split('T')[0],
+      description: ''
+    });
+    setOffSearchTerm('');
+  };
+
+  // 下载人员库导入模板
+  const downloadImportTemplate = async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('人员导入模板');
+    sheet.columns = [
+      { header: '姓名 (Name) *', key: 'name', width: 15 },
+      { header: '职位 (Position)', key: 'position', width: 15 },
+      { header: 'IQAMA (唯一匹配码) *', key: 'iqama', width: 25 },
+      { header: '护照号 (Passport)', key: 'passport', width: 20 },
+      { header: '国籍 (Nationality)', key: 'nationality', width: 15 },
+      { header: '公司 (Company)', key: 'company', width: 20 },
+      { header: '部门 (Department)', key: 'department', width: 15 },
+      { header: '当前项目 (Project)', key: 'project', width: 20 },
+      { header: '入场时间 (YYYY-MM-DD)', key: 'entryDate', width: 15 },
+      { header: '在职状态 (On/Off)', key: 'onJobStatus', width: 15 },
+      { header: '说明 (Description)', key: 'onJobDescription', width: 30 }
+    ];
+
+    const headerRow = sheet.getRow(1);
+    headerRow.height = 24;
+    headerRow.eachCell(cell => {
+      cell.font = { name: 'Microsoft YaHei', bold: true, size: 10, color: { argb: 'FF333333' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFD3ECD3' }
+      };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    });
+
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+    sheet.addRow({
+      name: '王小二',
+      position: '工程师',
+      iqama: 'IQAMA30001',
+      passport: 'EE1234567',
+      nationality: 'China',
+      company: 'GEPEC',
+      department: 'Electrical',
+      project: '阿尔舒巴赫光伏项目',
+      entryDate: '2026-07-12',
+      onJobStatus: 'On',
+      onJobDescription: '初始录入'
+    });
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = '人员批量导入模板.xlsx';
+    link.click();
+    addToast('导入模板下载成功', 'success');
+  };
+
+  // 鲁棒的提取单元格纯文本值的函数，规避 [object Object]
+  const getCellValueAsString = (cell) => {
+    const val = cell.value;
+    if (val === null || val === undefined) return '';
+
+    if (typeof val === 'object') {
+      // 1. 如果是 Date 对象
+      if (val instanceof Date) {
+        return val.toISOString().split('T')[0];
+      }
+
+      // 2. 如果是富文本
+      if (val.richText !== undefined) {
+        return val.richText.map(t => t.text || '').join('');
+      }
+
+      // 3. 如果是超链接或超链接富文本
+      if (val.text !== undefined) {
+        if (val.text && typeof val.text === 'object' && val.text.richText) {
+          return val.text.richText.map(t => t.text || '').join('');
+        }
+        return String(val.text);
+      }
+
+      // 4. 如果是公式
+      if (val.result !== undefined) {
+        if (val.result instanceof Date) {
+          return val.result.toISOString().split('T')[0];
+        }
+        if (typeof val.result === 'object') {
+          return getCellValueAsString({ value: val.result });
+        }
+        return String(val.result);
+      }
+
+      return '';
+    }
+
+    return String(val).trim();
+  };
+
+  // 解析并导入初始库 Excel
+  const handleImportExcel = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(file);
+      const worksheet = workbook.worksheets[0];
+      
+      let importedPeople = [];
+      worksheet.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return; // 跳过表头
+        const name = getCellValueAsString(row.getCell(1));
+        const position = getCellValueAsString(row.getCell(2));
+        const iqama = getCellValueAsString(row.getCell(3));
+        const passport = getCellValueAsString(row.getCell(4));
+        const nationality = getCellValueAsString(row.getCell(5));
+        const company = getCellValueAsString(row.getCell(6));
+        const department = getCellValueAsString(row.getCell(7));
+        const project = getCellValueAsString(row.getCell(8));
+        const entryDate = getCellValueAsString(row.getCell(9));
+        const onJobStatus = getCellValueAsString(row.getCell(10));
+        const onJobDescription = getCellValueAsString(row.getCell(11));
+
+        if (iqama && name) {
+          importedPeople.push({
+            name: name,
+            position: position,
+            iqama: iqama,
+            passport: passport,
+            nationality: nationality,
+            company: company,
+            department: department,
+            project: project,
+            entryDate: entryDate || new Date().toISOString().split('T')[0],
+            onJobStatus: onJobStatus === 'Off' ? 'Off' : 'On',
+            onJobDescription: onJobDescription
+          });
+        }
+      });
+
+      if (importedPeople.length === 0) {
+        addToast('未解析出有效人员数据！', 'error');
+        return;
+      }
+
+      onImportPersonnel(importedPeople);
+      addToast(`批量合并导入成功，共处理 ${importedPeople.length} 条人员档案`, 'success');
+    } catch (error) {
+      console.error(error);
+      addToast('解析 Excel 失败，请检查文件格式！', 'error');
+    }
+    e.target.value = ''; // 清空 file input
+  };
+
   // 筛选与搜索状态
   const [searchTerm, setSearchTerm] = useState('');
   const [filterProject, setFilterProject] = useState('All');
@@ -302,6 +518,25 @@ export default function PersonnelList({
       <div className="header-bar">
         <h1 className="page-title">人员数据库 (Personnel Database)</h1>
         <div className="header-actions">
+          <button className="btn btn-secondary" onClick={downloadImportTemplate} title="下载批量导入的规范模板">
+            <Download size={16} />
+            下载导入模板
+          </button>
+          <button className="btn btn-secondary" onClick={() => importInputRef.current?.click()} title="批量上传初始人员库">
+            <Upload size={16} />
+            导入人员 Excel
+          </button>
+          <input
+            type="file"
+            ref={importInputRef}
+            style={{ display: 'none' }}
+            accept=".xlsx, .xls"
+            onChange={handleImportExcel}
+          />
+          <button className="btn btn-danger" onClick={() => setIsOffModalOpen(true)} title="统一办理在职人员退场登记">
+            <UserMinus size={16} />
+            人员退场
+          </button>
           <button className="btn btn-secondary" onClick={exportToExcel}>
             <FileSpreadsheet size={16} />
             导出 Excel
@@ -673,15 +908,15 @@ export default function PersonnelList({
                     onChange={(e) => setNewPerson({...newPerson, department: e.target.value})}
                   >
                     <option value="">选择部门</option>
-                    <option value="安全部">安全部</option>
-                    <option value="质环部">质环部</option>
-                    <option value="物资部">物资部</option>
-                    <option value="综合部">综合部</option>
-                    <option value="土建工区">土建工区</option>
-                    <option value="电气工区">电气工区</option>
-                    <option value="机务工区">机务工区</option>
-                    <option value="综合工区">综合工区</option>
-                    <option value="升压站">升压站</option>
+                    <option value="HSE">HSE</option>
+                    <option value="QAQC">QAQC</option>
+                    <option value="Procurement">Procurement</option>
+                    <option value="Admin">Admin</option>
+                    <option value="Civil">Civil</option>
+                    <option value="Electrical">Electrical</option>
+                    <option value="Mechanical">Mechanical</option>
+                    <option value="Comprehensive">Comprehensive</option>
+                    <option value="Substation">Substation</option>
                   </select>
                 </div>
 
@@ -739,6 +974,94 @@ export default function PersonnelList({
                 </button>
                 <button type="submit" className="btn btn-primary">
                   保存人员
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* 人员退场 Modal */}
+      {isOffModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ width: '500px' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">在职人员退场登记</h3>
+              <button className="modal-close" onClick={() => setIsOffModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            
+            <form onSubmit={handleOffSubmit}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div className="form-group" style={{ marginBottom: '0' }}>
+                  <label className="form-label">搜索并选择员工 *</label>
+                  <input
+                    type="text"
+                    placeholder="输入姓名或 IQAMA 快捷搜索..."
+                    className="form-input"
+                    style={{ paddingLeft: '14px', marginBottom: '8px' }}
+                    value={offSearchTerm}
+                    onChange={(e) => setOffSearchTerm(e.target.value)}
+                  />
+                  <select
+                    className="filter-select"
+                    style={{ width: '100%', padding: '10px' }}
+                    value={offForm.iqama}
+                    onChange={(e) => setOffForm({ ...offForm, iqama: e.target.value })}
+                    required
+                  >
+                    <option value="">-- 请选择退场人员 (当前在职 {activePersonnel.length} 人) --</option>
+                    {filteredActivePersonnel.map(p => (
+                      <option key={p.iqama} value={p.iqama}>
+                        {p.name} (IQAMA: {p.iqama}) - {p.position} | {p.project}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">退场去向项目/状态 *</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="例如：“退场”或去往的其它项目名称"
+                    style={{ paddingLeft: '14px' }}
+                    value={offForm.destinationProject}
+                    onChange={(e) => setOffForm({ ...offForm, destinationProject: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">退场时间 *</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    style={{ paddingLeft: '14px' }}
+                    value={offForm.offDate}
+                    onChange={(e) => setOffForm({ ...offForm, offDate: e.target.value })}
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">说明 (On Job Description 追加备注)</label>
+                  <textarea
+                    className="form-input"
+                    placeholder="填写退场说明，系统将自动追加到档案描述中"
+                    style={{ paddingLeft: '14px', height: '60px', resize: 'none' }}
+                    value={offForm.description}
+                    onChange={(e) => setOffForm({ ...offForm, description: e.target.value })}
+                  />
+                </div>
+              </div>
+              
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setIsOffModalOpen(false)}>
+                  取消
+                </button>
+                <button type="submit" className="btn btn-danger">
+                  确认退场
                 </button>
               </div>
             </form>

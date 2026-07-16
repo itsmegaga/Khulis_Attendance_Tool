@@ -7,14 +7,15 @@ import Transfer from './components/Transfer';
 import Salary from './components/Salary';
 import SystemLog from './components/SystemLog';
 import Settings from './components/Settings';
+import MobilisationList from './components/MobilisationList';
 
 // 初始演示数据 Mock
 const MOCK_PERSONNEL = [
-  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: '综合部', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
-  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: '安全部', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
-  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: '土建工区', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
-  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: '质环部', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
-  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: '电气工区', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
+  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: 'Admin', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
+  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: 'HSE', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
+  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: 'Civil', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
+  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: 'QAQC', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
+  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: 'Electrical', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
 ];
 
 const MOCK_SALARY = [
@@ -37,9 +38,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('personnel');
 
   // 3. UI 主题模式
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('app_theme') || 'dark';
-  });
+  const [theme, setTheme] = useState('light');
 
   // 4. 右下角全局 Toasts
   const [toasts, setToasts] = useState([]);
@@ -49,6 +48,7 @@ export default function App() {
   const [salaryList, setSalaryList] = useState([]);
   const [personnelHistory, setPersonnelHistory] = useState([]);
   const [operationLogs, setOperationLogs] = useState([]);
+  const [mobilisationList, setMobilisationList] = useState([]);
 
   // 加载本地 LocalStorage 数据
   useEffect(() => {
@@ -57,17 +57,80 @@ export default function App() {
     const localHistory = localStorage.getItem('gepec_history');
     const localLogs = localStorage.getItem('gepec_logs');
 
-    if (localPersonnel) setPersonnelList(JSON.parse(localPersonnel));
+    if (localPersonnel) {
+      const list = JSON.parse(localPersonnel);
+      let needsSave = false;
+      const updatedList = list.map(p => {
+        let updatedPerson = { ...p };
+        let personModified = false;
+        const desc = p.onJobDescription || '';
+
+        // 1. 自动校准备注为今天的周盘点自动录入
+        if (desc === '周盘点系统自动录入' || desc.includes('周度盘点自动录入')) {
+          if (desc !== '7月12日周度盘点自动录入') {
+            updatedPerson.onJobDescription = '7月12日周度盘点自动录入';
+            personModified = true;
+          }
+        }
+
+        // 2. 自动校准当前项目为“福里斯”
+        const finalDesc = updatedPerson.onJobDescription || '';
+        if (finalDesc === '7月12日周度盘点自动录入') {
+          if (updatedPerson.project !== '福里斯') {
+            updatedPerson.project = '福里斯';
+            personModified = true;
+          }
+        }
+
+        if (personModified) {
+          needsSave = true;
+          return updatedPerson;
+        }
+        return p;
+      });
+
+      setPersonnelList(updatedList);
+      if (needsSave) {
+        localStorage.setItem('gepec_personnel', JSON.stringify(updatedList));
+      }
+    }
     if (localSalary) setSalaryList(JSON.parse(localSalary));
     if (localHistory) setPersonnelHistory(JSON.parse(localHistory));
     if (localLogs) setOperationLogs(JSON.parse(localLogs));
+    
+    // 加载并智能校准暂存库与人员库的重合状态
+    const localMobilisation = localStorage.getItem('gepec_mobilisation');
+    if (localMobilisation) {
+      let mobList = JSON.parse(localMobilisation);
+      if (localPersonnel) {
+        const pList = JSON.parse(localPersonnel);
+        let mobNeedsSave = false;
+        const alignedMob = mobList.map(mob => {
+          const exists = pList.some(p => p.iqama === mob.iqama);
+          if (exists && mob.status !== 'Synced') {
+            mobNeedsSave = true;
+            return {
+              ...mob,
+              status: 'Synced',
+              syncNote: mob.syncNote === '未关联' ? '已存在于人员总账中' : mob.syncNote
+            };
+          }
+          return mob;
+        });
+        if (mobNeedsSave) {
+          mobList = alignedMob;
+          localStorage.setItem('gepec_mobilisation', JSON.stringify(alignedMob));
+        }
+      }
+      setMobilisationList(mobList);
+    }
   }, []);
 
   // 设置并同步主题
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('app_theme', theme);
-  }, [theme]);
+    document.documentElement.setAttribute('data-theme', 'light');
+    localStorage.setItem('app_theme', 'light');
+  }, []);
 
   // Toast 添加器
   const addToast = (message, type = 'info') => {
@@ -92,9 +155,7 @@ export default function App() {
     addToast('管理员账号已安全登出', 'info');
   };
 
-  const toggleTheme = () => {
-    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
-  };
+
 
   // ==================== 数据库变更的核心修改器并同步 LocalStorage ====================
 
@@ -102,6 +163,12 @@ export default function App() {
   const savePersonnelList = (newList) => {
     setPersonnelList(newList);
     localStorage.setItem('gepec_personnel', JSON.stringify(newList));
+  };
+
+  // 保存安全培训暂存表
+  const saveMobilisationList = (newList) => {
+    setMobilisationList(newList);
+    localStorage.setItem('gepec_mobilisation', JSON.stringify(newList));
   };
 
   // 保存工资表
@@ -147,6 +214,64 @@ export default function App() {
       beforeData,
       afterData
     };
+  };
+
+  // 批量导入初始人员数据库
+  const handleImportPersonnelExcel = (importedPeople) => {
+    let updatedPersonnel = [...personnelList];
+    const newHistories = [];
+    const auditLogs = [];
+
+    importedPeople.forEach(person => {
+      const index = updatedPersonnel.findIndex(p => p.iqama === person.iqama);
+      if (index !== -1) {
+        // 重复的 IQAMA，覆盖
+        const old = { ...updatedPersonnel[index] };
+        updatedPersonnel[index] = {
+          ...updatedPersonnel[index],
+          ...person
+        };
+        
+        // 跟踪重要的属性异动并写入异动表
+        const fields = ['position', 'company', 'department', 'project', 'onJobStatus'];
+        fields.forEach(field => {
+          if (old[field] !== person[field] && person[field] !== undefined) {
+            let beforeVal = old[field] || '无';
+            let afterVal = person[field];
+            if (field === 'onJobStatus') {
+              beforeVal = beforeVal === 'On' ? '在职 (On)' : '离职 (Off)';
+              afterVal = afterVal === 'On' ? '在职 (On)' : '离职 (Off)';
+            }
+            newHistories.push(createHistoryRecord(
+              person.iqama,
+              person.name,
+              field === 'project' ? '项目变更' : field === 'position' ? '职位变更' : field === 'department' ? '部门变更' : field === 'company' ? '公司变更' : '状态变更',
+              beforeVal,
+              afterVal
+            ));
+          }
+        });
+        
+        auditLogs.push(createAuditLog(`批量导入：覆盖更新员工档案 [${person.name}]`, old, updatedPersonnel[index]));
+      } else {
+        // 全新插入
+        updatedPersonnel.push(person);
+        newHistories.push(createHistoryRecord(
+          person.iqama,
+          person.name,
+          '状态变更',
+          '未录入',
+          person.onJobStatus === 'On' ? '在职 (On)' : '离职 (Off)'
+        ));
+        auditLogs.push(createAuditLog(`批量导入：新增员工档案 [${person.name}]`, null, person));
+      }
+    });
+
+    savePersonnelList(updatedPersonnel);
+    if (newHistories.length > 0) {
+      savePersonnelHistory([...newHistories, ...personnelHistory]);
+    }
+    saveOperationLogs([...auditLogs, ...operationLogs]);
   };
 
   // 1. 新增人员
@@ -270,6 +395,34 @@ export default function App() {
     savePersonnelList(updatedPersonnel);
     savePersonnelHistory([...newHistories, ...personnelHistory]);
     saveOperationLogs([...auditLogs, ...operationLogs]);
+
+    // 同步更新安全培训暂存库的状态为已入账
+    const riyadhDateStr = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Riyadh' }) || new Date().toISOString().split('T')[0];
+    let syncDateComment = riyadhDateStr;
+    try {
+      const parts = riyadhDateStr.split('/');
+      if (parts.length === 3) {
+        syncDateComment = `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      }
+    } catch(e) {}
+
+    let mobListChanged = false;
+    const updatedMobList = mobilisationList.map(mob => {
+      const isAdded = confirmedDiffs.some(diff => diff.type === '新增' && diff.iqama === mob.iqama);
+      if (isAdded && mob.status !== 'Synced') {
+        mobListChanged = true;
+        return {
+          ...mob,
+          status: 'Synced',
+          syncNote: `已列入人员总账，于 ${syncDateComment} 同步`
+        };
+      }
+      return mob;
+    });
+
+    if (mobListChanged) {
+      saveMobilisationList(updatedMobList);
+    }
   };
 
   // 5. 批量执行调离
@@ -416,6 +569,16 @@ export default function App() {
             onAddPersonnel={handleAddPersonnel}
             onUpdatePersonnel={handleUpdatePersonnel}
             onDeletePersonnel={handleDeletePersonnel}
+            onImportPersonnel={handleImportPersonnelExcel}
+            addToast={addToast}
+          />
+        );
+      case 'mobilisation':
+        return (
+          <MobilisationList 
+            mobilisationList={mobilisationList}
+            personnelList={personnelList}
+            onUpdateMobilisation={saveMobilisationList}
             addToast={addToast}
           />
         );
@@ -423,6 +586,7 @@ export default function App() {
         return (
           <WeeklyCheck 
             personnelList={personnelList}
+            mobilisationList={mobilisationList}
             onConfirmReconciliation={handleConfirmReconciliation}
             addToast={addToast}
           />
@@ -485,8 +649,6 @@ export default function App() {
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
         onLogout={handleLogout}
-        theme={theme}
-        toggleTheme={toggleTheme}
       />
 
       {/* 主面板工作区 */}

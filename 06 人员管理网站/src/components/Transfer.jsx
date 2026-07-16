@@ -76,6 +76,38 @@ export default function Transfer({
     addToast('调离模板下载成功', 'success');
   };
 
+  // 鲁棒的提取单元格纯文本值的函数，规避 [object Object]
+  const getCellValueAsString = (cell) => {
+    const val = cell.value;
+    if (val === null || val === undefined) return '';
+
+    if (typeof val === 'object') {
+      if (val instanceof Date) {
+        return val.toISOString().split('T')[0];
+      }
+      if (val.richText !== undefined) {
+        return val.richText.map(t => t.text || '').join('');
+      }
+      if (val.text !== undefined) {
+        if (val.text && typeof val.text === 'object' && val.text.richText) {
+          return val.text.richText.map(t => t.text || '').join('');
+        }
+        return String(val.text);
+      }
+      if (val.result !== undefined) {
+        if (val.result instanceof Date) {
+          return val.result.toISOString().split('T')[0];
+        }
+        if (typeof val.result === 'object') {
+          return getCellValueAsString({ value: val.result });
+        }
+        return String(val.result);
+      }
+      return '';
+    }
+    return String(val).trim();
+  };
+
   // 2. 解析上传的 Excel
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -89,30 +121,21 @@ export default function Transfer({
       let importedData = [];
       worksheet.eachRow((row, rowNumber) => {
         if (rowNumber === 1) return; // 跳过表头
-        const name = row.getCell(1).value?.toString() || '';
-        const position = row.getCell(2).value?.toString() || '';
-        const iqama = row.getCell(3).value?.toString() || '';
-        const passport = row.getCell(4).value?.toString() || '';
-        const destinationProject = row.getCell(5).value?.toString() || '';
-        const transferDateVal = row.getCell(6).value;
-        
-        let transferDate = '';
-        if (transferDateVal instanceof Date) {
-          transferDate = transferDateVal.toISOString().split('T')[0];
-        } else if (transferDateVal) {
-          transferDate = transferDateVal.toString().trim();
-        } else {
-          transferDate = new Date().toISOString().split('T')[0];
-        }
+        const name = getCellValueAsString(row.getCell(1));
+        const position = getCellValueAsString(row.getCell(2));
+        const iqama = getCellValueAsString(row.getCell(3));
+        const passport = getCellValueAsString(row.getCell(4));
+        const destinationProject = getCellValueAsString(row.getCell(5));
+        const transferDate = getCellValueAsString(row.getCell(6));
 
-        if (iqama.trim() || name.trim()) {
+        if (iqama || name) {
           importedData.push({
-            name: name.trim(),
-            position: position.trim(),
-            iqama: iqama.trim(),
-            passport: passport.trim(),
-            destinationProject: destinationProject.trim() || '退场',
-            transferDate: transferDate
+            name: name,
+            position: position,
+            iqama: iqama,
+            passport: passport,
+            destinationProject: destinationProject || '退场',
+            transferDate: transferDate || new Date().toISOString().split('T')[0]
           });
         }
       });
@@ -222,7 +245,7 @@ export default function Transfer({
       passport: item.passport || '',
       nationality: '未知',
       company: '未知',
-      department: '综合部',
+      department: '',
       project: item.destinationProject,
       entryDate: item.transferDate,
       onJobStatus: 'Off',

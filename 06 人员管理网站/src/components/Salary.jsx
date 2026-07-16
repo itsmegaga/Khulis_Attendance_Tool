@@ -212,6 +212,38 @@ export default function Salary({
     addToast('薪资模板下载成功', 'success');
   };
 
+  // 鲁棒的提取单元格纯文本值的函数，规避 [object Object]
+  const getCellValueAsString = (cell) => {
+    const val = cell.value;
+    if (val === null || val === undefined) return '';
+
+    if (typeof val === 'object') {
+      if (val instanceof Date) {
+        return val.toISOString().split('T')[0];
+      }
+      if (val.richText !== undefined) {
+        return val.richText.map(t => t.text || '').join('');
+      }
+      if (val.text !== undefined) {
+        if (val.text && typeof val.text === 'object' && val.text.richText) {
+          return val.text.richText.map(t => t.text || '').join('');
+        }
+        return String(val.text);
+      }
+      if (val.result !== undefined) {
+        if (val.result instanceof Date) {
+          return val.result.toISOString().split('T')[0];
+        }
+        if (typeof val.result === 'object') {
+          return getCellValueAsString({ value: val.result });
+        }
+        return String(val.result);
+      }
+      return '';
+    }
+    return String(val).trim();
+  };
+
   // 5. Excel 批量导入薪资数据
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -226,22 +258,22 @@ export default function Salary({
 
       worksheet.eachRow((row, rowNumber) => {
         if (rowNumber === 1) return; // 略过表头
-        const iqama = row.getCell(1).value?.toString() || '';
-        const name = row.getCell(2).value?.toString() || '';
-        const monthVal = row.getCell(3).value?.toString() || '';
-        const amount = Number(row.getCell(4).value) || 0;
-        const paymentType = row.getCell(5).value?.toString() || 'Company IQAMA';
+        const iqama = getCellValueAsString(row.getCell(1));
+        const name = getCellValueAsString(row.getCell(2));
+        const monthVal = getCellValueAsString(row.getCell(3));
+        const amount = Number(getCellValueAsString(row.getCell(4))) || 0;
+        const paymentType = getCellValueAsString(row.getCell(5)) || 'Company IQAMA';
 
         // 校验基本必填项
-        if (iqama.trim() && monthVal.trim()) {
-          const monthStr = monthVal.trim();
+        if (iqama && monthVal) {
+          const monthStr = monthVal;
           importedSalaries.push({
-            iqama: iqama.trim(),
-            name: name.trim(),
+            iqama: iqama,
+            name: name,
             month: monthStr,
             cycle: calculateCycle(monthStr),
             amount: amount,
-            paymentType: PAYMENT_TYPES.includes(paymentType.trim()) ? paymentType.trim() : 'Company IQAMA',
+            paymentType: PAYMENT_TYPES.includes(paymentType) ? paymentType : 'Company IQAMA',
             currency: 'SAR'
           });
         }

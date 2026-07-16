@@ -7,6 +7,45 @@ import xlrd
 import xlwt
 from xlutils.filter import XLRDReader, XLWTWriter, process
 from flask import Flask, request, send_file, jsonify, send_from_directory
+import re
+from datetime import datetime, timedelta
+import openpyxl
+from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+from openpyxl.utils import get_column_letter
+import xlrd.sheet
+from array import array
+import xlutils.copy
+import xlutils.filter
+import math
+
+# 1. xlrd Monkey Patch - 解决 array('h') 溢出 signed short 范围的问题
+original_sheet_init = xlrd.sheet.Sheet.__init__
+def patched_sheet_init(self, book, position, name, number):
+    original_sheet_init(self, book, position, name, number)
+    self.bf = array('i', [-1])  # 使用 32 位有符号整型 'i'，防止溢出
+xlrd.sheet.Sheet.__init__ = patched_sheet_init
+
+# 2. 包装 SafeStyleList，使超出索引的 xf_index (如 65535) 安全降级，防止 IndexError
+class SafeStyleList(list):
+    def __getitem__(self, index):
+        try:
+            if index == 65535 or index < 0 or index >= len(self):
+                return self[0] if len(self) > 0 else xlwt.Style.default_style
+            return super().__getitem__(index)
+        except IndexError:
+            return self[0] if len(self) > 0 else xlwt.Style.default_style
+
+global_style_list = None
+
+# 3. xlutils Monkey Patch - 拦截 style_list
+original_writer_sheet = xlutils.filter.XLWTWriter.sheet
+def patched_writer_sheet(self, rdsheet, wtsheet_name):
+    global global_style_list
+    if not isinstance(self.style_list, SafeStyleList):
+        self.style_list = SafeStyleList(self.style_list)
+    global_style_list = self.style_list
+    return original_writer_sheet(self, rdsheet, wtsheet_name)
+xlutils.filter.XLWTWriter.sheet = patched_writer_sheet
 
 app = Flask(__name__, static_folder='../', static_url_path='')
 
@@ -322,3 +361,665 @@ def generate_records():
             "error": f"服务器内部处理发生错误，请联系开发人员！详细错误: {err_msg}",
             "log": logs
         }), 500
+
+
+# ==========================================
+# 考勤多表合并 API 辅助函数与路由接口
+# ==========================================
+
+def parse_date_range(sheet):
+    """搜索并解析考勤日期范围。格式：考勤日期：YYYY-MM-DD～YYYY-MM-DD"""
+    date_range_str = None
+    for r in range(sheet.nrows):
+        for c in range(sheet.ncols):
+            val = str(sheet.cell_value(r, c)).strip()
+            if "考勤日期" in val:
+                date_range_str = val
+                break
+        if date_range_str:
+            break
+    
+    if not date_range_str:
+        return None, None
+    
+    match = re.search(r"考勤日期：\s*(\d{4}-\d{2}-\d{2})\s*～\s*(\d{4}-\d{2}-\d{2})", date_range_str)
+    if not match:
+        return None, None
+    
+    start_str, end_str = match.groups()
+    start_date = datetime.strptime(start_str, "%Y-%m-%d")
+    end_date = datetime.strptime(end_str, "%Y-%m-%d")
+    return start_date, end_date
+
+def get_full_date(day_num, date_seq):
+    """获取日期序列中对应天数的完整 YYYY-MM-DD 日期字符串"""
+    for dt in date_seq:
+        if dt.day == day_num:
+            return dt.strftime("%Y-%m-%d")
+    return None
+
+def get_visual_width(text):
+    """计算 Excel 中的视觉宽度"""
+    if not text:
+        return 0
+    lines = str(text).split('\n')
+    max_w = 0
+    for line in lines:
+        w = 0
+        for char in line:
+            if '\u4e00' <= char <= '\u9fff':
+                w += 2
+            else:
+                w += 1
+        max_w = max(max_w, w)
+    return max_w
+
+def parse_excel_bytes(file_bytes, filename, logs):
+    """在内存中解析单个打卡记录表字节"""
+    try:
+        wb = xlrd.open_workbook(file_contents=file_bytes)
+    except Exception as e:
+        logs.append(f"❌ 无法解析文件 {filename}。错误: {str(e)}")
+        return [], []
+        
+    sheet = wb.sheet_by_index(0)
+    start_date, end_date = parse_date_range(sheet)
+    if not start_date or not end_date:
+        logs.append(f"⚠️ 文件 {filename} 未包含规范的『考勤日期：YYYY-MM-DD～YYYY-MM-DD』头部标识，已跳过解析。")
+        return [], []
+        
+    date_seq = []
+    curr = start_date
+    while curr <= end_date:
+        date_seq.append(curr)
+        curr += timedelta(days=1)
+        
+    all_dates = [dt.strftime("%Y-%m-%d") for dt in date_seq]
+    employees = []
+    r = 0
+    while r < sheet.nrows:
+        row_vals = sheet.row_values(r)
+        
+        is_emp_start = False
+        gh_col_idx = -1
+        for c in range(sheet.ncols):
+            if str(row_vals[c]).strip() == "工号：":
+                is_emp_start = True
+                gh_col_idx = c
+                break
+                
+        if not is_emp_start:
+            r += 1
+            continue
+            
+        gh_val = ""
+        if gh_col_idx + 1 < sheet.ncols:
+            val = sheet.cell_value(r, gh_col_idx + 1)
+            if isinstance(val, float):
+                gh_val = str(int(val))
+            else:
+                gh_val = str(val).strip()
+                if gh_val.endswith(".0"):
+                    gh_val = gh_val[:-2]
+                    
+        xm_val = ""
+        xm_col_idx = -1
+        for c in range(sheet.ncols):
+            if str(row_vals[c]).strip() == "姓名：":
+                xm_col_idx = c
+                break
+        if xm_col_idx != -1 and xm_col_idx + 1 < sheet.ncols:
+            xm_val = str(sheet.cell_value(r, xm_col_idx + 1)).strip()
+            
+        bm_val = ""
+        bm_col_idx = -1
+        for c in range(sheet.ncols):
+            if str(row_vals[c]).strip() == "部门：":
+                bm_col_idx = c
+                break
+        if bm_col_idx != -1 and bm_col_idx + 1 < sheet.ncols:
+            bm_val = str(sheet.cell_value(r, bm_col_idx + 1)).strip()
+            
+        r += 1
+        if r >= sheet.nrows:
+            break
+            
+        header_row_vals = sheet.row_values(r)
+        date_cols = {}
+        for c in range(sheet.ncols):
+            cell_val = header_row_vals[c]
+            day_num = None
+            if isinstance(cell_val, float):
+                day_num = int(cell_val)
+            elif isinstance(cell_val, int):
+                day_num = cell_val
+            else:
+                val_str = str(cell_val).strip()
+                if val_str.endswith(".0"):
+                    val_str = val_str[:-2]
+                if val_str.isdigit():
+                    day_num = int(val_str)
+            
+            if day_num is not None and 1 <= day_num <= 31:
+                full_date_str = get_full_date(day_num, date_seq)
+                if full_date_str:
+                    date_cols[c] = full_date_str
+                    
+        r += 1
+        emp_records = {dt_str: [] for dt_str in date_cols.values()}
+        
+        while r < sheet.nrows:
+            next_row_vals = sheet.row_values(r)
+            is_next_emp = False
+            for c in range(sheet.ncols):
+                if str(next_row_vals[c]).strip() == "工号：":
+                    is_next_emp = True
+                    break
+            if is_next_emp:
+                break
+                
+            for col_idx, dt_str in date_cols.items():
+                cell_val = str(sheet.cell_value(r, col_idx)).strip()
+                if cell_val:
+                    times = [t.strip() for t in cell_val.split('\n') if t.strip()]
+                    emp_records[dt_str].extend(times)
+            r += 1
+            
+        employees.append({
+            "工号": gh_val,
+            "姓名": xm_val,
+            "部门": bm_val,
+            "打卡数据": emp_records
+        })
+        
+    logs.append(f"✅ 文件 {filename} 解析成功：读取到 {len(employees)} 位员工数据。")
+    return employees, all_dates
+
+# 员工数据结构与辅助函数
+class MergeEmployeeData:
+    def __init__(self, emp_id):
+        self.emp_id = emp_id
+        self.name = ""
+        self.dept = ""
+        # 考勤日期为列 1 到列 24
+        self.punches = {c: set() for c in range(1, 25)}
+
+def clean_swipe_times(val):
+    if not val:
+        return []
+    times = []
+    if isinstance(val, (int, float)):
+        val = str(val)
+    for line in str(val).split('\n'):
+        t = line.strip()
+        if t:
+            if ':' in t:
+                times.append(t)
+    return times
+
+def find_merge_employee(active_list, temp_id, temp_name):
+    temp_name_clean = temp_name.strip().upper() if temp_name else ""
+    if temp_name_clean:
+        for emp in active_list:
+            if emp.emp_id == temp_id:
+                emp_name_clean = emp.name.strip().upper() if emp.name else ""
+                if emp_name_clean == temp_name_clean:
+                    return emp
+        for emp in active_list:
+            if emp.emp_id == temp_id:
+                emp_name_clean = emp.name.strip().upper() if emp.name else ""
+                if not emp_name_clean:
+                    return emp
+    else:
+        for emp in active_list:
+            if emp.emp_id == temp_id:
+                return emp
+    return None
+
+def extract_employees_from_bytes(file_bytes, logs):
+    rb = xlrd.open_workbook(file_contents=file_bytes, formatting_info=True)
+    sheet = rb.sheet_by_index(0)
+    employees = []
+    i = 0
+    while i < sheet.nrows:
+        row_values = sheet.row_values(i)
+        is_emp_head = False
+        emp_id = None
+        emp_name = ""
+        emp_dept = ""
+        
+        for col_idx in range(len(row_values)):
+            val = str(row_values[col_idx])
+            if '工号：' in val:
+                is_emp_head = True
+                m = re.search(r'工号：\s*(\d+)', val)
+                if m:
+                    emp_id = int(m.group(1))
+                else:
+                    if col_idx + 1 < len(row_values) and row_values[col_idx + 1] != '':
+                        try:
+                            emp_id = int(float(str(row_values[col_idx + 1]).strip()))
+                        except:
+                            pass
+            if '姓名：' in val:
+                m = re.search(r'姓名：\s*(\S+)', val)
+                if m:
+                    emp_name = m.group(1)
+                else:
+                    if col_idx + 1 < len(row_values) and row_values[col_idx + 1] != '':
+                        emp_name = str(row_values[col_idx + 1]).strip()
+            if '部门：' in val:
+                m = re.search(r'部门：\s*(\S+)', val)
+                if m:
+                    emp_dept = m.group(1)
+                else:
+                    if col_idx + 1 < len(row_values) and row_values[col_idx + 1] != '':
+                        emp_dept = str(row_values[col_idx + 1]).strip()
+                        
+        if is_emp_head:
+            if emp_id is None:
+                try:
+                    emp_id = int(float(str(row_values[5]).strip()))
+                except:
+                    pass
+            if not emp_name and 11 < len(row_values) and row_values[11] != '':
+                emp_name = str(row_values[11]).strip()
+            if not emp_dept and 23 < len(row_values) and row_values[23] != '':
+                emp_dept = str(row_values[23]).strip()
+                
+            emp_data = MergeEmployeeData(emp_id)
+            emp_data.name = emp_name
+            emp_data.dept = emp_dept
+            
+            i += 2
+            while i < sheet.nrows:
+                next_row_values = sheet.row_values(i)
+                has_gonghao = False
+                for col_v in next_row_values:
+                    if '工号：' in str(col_v):
+                        has_gonghao = True
+                        break
+                if has_gonghao:
+                    i -= 1
+                    break
+                
+                for c in range(1, 25):
+                    if c < len(next_row_values):
+                        times = clean_swipe_times(next_row_values[c])
+                        for t in times:
+                            emp_data.punches[c].add(t)
+                i += 1
+                
+            if emp_data.emp_id is not None:
+                employees.append(emp_data)
+        i += 1
+    return employees
+
+@app.route('/api/merge', methods=['POST'])
+def merge_attendance_files():
+    logs = []
+    logs.append("🚀 启动考勤刷卡记录多表合并渲染引擎 (双 Sheet 原始格式复刻版)...")
+    try:
+        uploaded_files = request.files.getlist('files')
+        if not uploaded_files or len(uploaded_files) == 0 or (len(uploaded_files) == 1 and uploaded_files[0].filename == ""):
+            return jsonify({"success": False, "error": "请至少选择或拖入一份员工刷卡记录表 (.xls)"}), 400
+            
+        logs.append(f"📂 接收到 {len(uploaded_files)} 个待处理的 Excel 文件。")
+        
+        merged_employees = []
+        first_file_bytes = None
+        first_file_name = ""
+        
+        for up_file in uploaded_files:
+            fn = up_file.filename
+            if not fn.lower().endswith('.xls'):
+                logs.append(f"⚠️ 跳过非 .xls 格式文件: {fn}")
+                continue
+                
+            file_bytes = up_file.read()
+            if first_file_bytes is None:
+                first_file_bytes = file_bytes
+                first_file_name = fn
+                
+            logs.append(f"📖 正在解析文件: {fn}...")
+            emps = extract_employees_from_bytes(file_bytes, logs)
+            logs.append(f"  成功提取了 {len(emps)} 名员工记录。")
+            
+            for emp in emps:
+                existing = find_merge_employee(merged_employees, emp.emp_id, emp.name)
+                if existing:
+                    if emp.name and not existing.name:
+                        existing.name = emp.name
+                    if emp.dept and not existing.dept:
+                        existing.dept = emp.dept
+                    for c in range(1, 25):
+                        existing.punches[c].update(emp.punches[c])
+                else:
+                    new_emp = MergeEmployeeData(emp.emp_id)
+                    new_emp.name = emp.name
+                    new_emp.dept = emp.dept
+                    for c in range(1, 25):
+                        new_emp.punches[c].update(emp.punches[c])
+                    merged_employees.append(new_emp)
+                    
+        if not merged_employees:
+            return jsonify({
+                "success": False,
+                "error": "未能从上传的文件中解析合并出任何有效的员工卡片，请确保上传了正确的旧版 .xls 考勤表文件！",
+                "log": logs
+            }), 400
+            
+        # 过滤出有实际打卡记录的活跃员工
+        active_emps = []
+        for emp in merged_employees:
+            has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
+            if has_any_punch:
+                active_emps.append(emp)
+                
+        # 按照工号数值升序排序
+        active_emps.sort(key=lambda x: x.emp_id)
+        logs.append(f"📊 数据合并归并完成：共计 {len(merged_employees)} 名去重员工，其中有实际打卡记录的活跃员工 {len(active_emps)} 名。")
+        
+        # 复制样式模板
+        logs.append(f"🎨 正在从模板文件 {first_file_name} 复制原始字体和单元格边框样式...")
+        template_rb = xlrd.open_workbook(file_contents=first_file_bytes, formatting_info=True)
+        template_sheet = template_rb.sheet_by_index(0)
+        
+        wb = xlutils.copy.copy(template_rb)
+        sheet = wb.get_sheet(0)
+        
+        # 提取样式
+        header_xf_indices = [template_sheet.cell_xf_index(4, c) for c in range(32)]
+        date_xf_indices = [template_sheet.cell_xf_index(5, c) for c in range(32)]
+        punch_xf_indices = [template_sheet.cell_xf_index(12, c) for c in range(32)]
+        
+        header_styles = [global_style_list[idx] for idx in header_xf_indices]
+        date_styles = [global_style_list[idx] for idx in date_xf_indices]
+        punch_styles = [global_style_list[idx] for idx in punch_xf_indices]
+        
+        date_values = [template_sheet.cell_value(5, c) for c in range(32)]
+        
+        # 清空 Sheet 0 旧数据行
+        sheet._Worksheet__rows.clear()
+        
+        # 重写表头 Row 0 到 3
+        for r in range(4):
+            for c in range(32):
+                val = template_sheet.cell_value(r, c)
+                xf_idx = template_sheet.cell_xf_index(r, c)
+                style = global_style_list[xf_idx]
+                sheet.write(r, c, val, style)
+                
+        curr_row = 4
+        
+        # 写入活跃员工卡片
+        for emp in active_emps:
+            info_row_vals = [""] * 32
+            info_row_vals[4] = "工号："
+            info_row_vals[5] = emp.emp_id
+            info_row_vals[10] = "姓名："
+            info_row_vals[11] = emp.name
+            info_row_vals[22] = "部门："
+            info_row_vals[23] = emp.dept
+            
+            for c in range(32):
+                sheet.write(curr_row, c, info_row_vals[c], header_styles[c])
+            curr_row += 1
+            
+            for c in range(32):
+                sheet.write(curr_row, c, date_values[c], date_styles[c])
+            curr_row += 1
+            
+            max_punches = max(len(emp.punches[c]) for c in range(1, 25))
+            R = math.ceil(max_punches / 2)
+            if R == 0:
+                R = 1
+                
+            for ri in range(R):
+                punch_row_vals = [""] * 32
+                for c in range(1, 25):
+                    T = sorted(list(emp.punches[c]))
+                    idx1 = 2 * ri
+                    idx2 = 2 * ri + 1
+                    
+                    if idx1 >= len(T):
+                        punch_row_vals[c] = ""
+                    elif idx2 >= len(T):
+                        punch_row_vals[c] = f"{T[idx1]}\n     "
+                    else:
+                        punch_row_vals[c] = f"{T[idx1]}\n{T[idx2]}"
+                        
+                for c in range(32):
+                    sheet.write(curr_row, c, punch_row_vals[c], punch_styles[c])
+                curr_row += 1
+                
+        # 写入第二个 Sheet '打卡统计表'
+        logs.append("📈 正在构建第二个 Sheet '打卡统计表' 进行全员状态统计...")
+        sheet2 = wb.add_sheet('打卡统计表')
+        
+        header_style = xlwt.easyxf('font: bold on, name 宋体, height 220; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color gray25')
+        data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
+        yes_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
+        no_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color rose')
+        
+        sheet2.col(0).width = 4000
+        sheet2.col(1).width = 4000
+        sheet2.col(2).width = 5000
+        sheet2.col(3).width = 4000
+        
+        headers = ['工号', '姓名', '部门', '有无打卡记录']
+        sheet2.row(0).height = 400
+        sheet2.row(0).height_mismatch = True
+        for c, h in enumerate(headers):
+            sheet2.write(0, c, h, header_style)
+            
+        all_emps_sorted = sorted(merged_employees, key=lambda x: x.emp_id)
+        for idx, emp in enumerate(all_emps_sorted):
+            r = idx + 1
+            sheet2.row(r).height = 320
+            sheet2.row(r).height_mismatch = True
+            
+            has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
+            status = "有" if has_any_punch else "无"
+            status_style = yes_style if has_any_punch else no_style
+            
+            sheet2.write(r, 0, emp.emp_id, data_style)
+            sheet2.write(r, 1, emp.name, data_style)
+            sheet2.write(r, 2, emp.dept, data_style)
+            sheet2.write(r, 3, status, status_style)
+            
+        # 流式保存为 Base64
+        output = io.BytesIO()
+        wb.save(output)
+        output.seek(0)
+        file_base64 = base64.b64encode(output.read()).decode('utf-8')
+        
+        logs.append("🎉 成功渲染双 Sheet 并保留原始字体边框！正在向浏览器传输...")
+        return jsonify({
+            "success": True,
+            "filename": "合并刷卡记录表.xls",
+            "file_data": file_base64,
+            "log": logs
+        })
+        
+    except Exception as e:
+        import traceback
+        err_msg = str(e)
+        tb = traceback.format_exc()
+        print(tb)
+        return jsonify({
+            "success": False,
+            "error": f"多表合并处理失败: {err_msg}",
+            "log": logs
+        }), 500
+
+
+@app.route('/api/parse', methods=['POST'])
+def parse_single_file():
+    logs = []
+    try:
+        uploaded_file = request.files.get('file')
+        if not uploaded_file or uploaded_file.filename == "":
+            return jsonify({"success": False, "error": "未接收到上传的文件。"}), 400
+            
+        fn = uploaded_file.filename
+        if not fn.lower().endswith('.xls'):
+            return jsonify({"success": False, "error": f"不支持的文件格式: {fn}。目前仅支持旧版 .xls 格式。"}), 400
+            
+        file_bytes = uploaded_file.read()
+        employees, file_dates = parse_excel_bytes(file_bytes, fn, logs)
+        
+        if not employees:
+            return jsonify({
+                "success": False,
+                "error": logs[-1] if logs else "解析文件失败，请确认文件格式是否规范。",
+                "log": logs
+            }), 400
+            
+        return jsonify({
+            "success": True,
+            "filename": fn,
+            "file_dates": file_dates,
+            "employees": employees,
+            "log": logs
+        })
+    except Exception as e:
+        import traceback
+        err_msg = str(e)
+        return jsonify({
+            "success": False,
+            "error": f"解析失败: {err_msg}",
+            "log": logs
+        }), 500
+
+
+@app.route('/api/export', methods=['POST'])
+def export_merged_records():
+    logs = []
+    logs.append("🎨 开始在云端使用 openpyxl 渲染汇总大表并配置自适应样式...")
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "error": "请求参数无效。"}), 400
+            
+        dates = data.get("dates", [])
+        employees = data.get("employees", [])
+        
+        if not dates:
+            return jsonify({"success": False, "error": "导出数据中日期序列为空。"}), 400
+            
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "考勤汇总表"
+        ws.views.sheetView[0].showGridLines = True
+        
+        headers = ["工号", "姓名", "部门", "状态"] + dates
+        ws.append(headers)
+        
+        header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
+        header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+        header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        thin_border = Border(
+            left=Side(style='thin', color='D9D9D9'),
+            right=Side(style='thin', color='D9D9D9'),
+            top=Side(style='thin', color='D9D9D9'),
+            bottom=Side(style='thin', color='D9D9D9')
+        )
+        
+        body_font = Font(name="Microsoft YaHei", size=10, color="000000")
+        status_have_data_fill = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
+        status_no_data_fill = PatternFill(start_color="FCE4D6", end_color="FCE4D6", fill_type="solid")
+        status_have_data_font = Font(name="Microsoft YaHei", size=10, bold=True, color="375623")
+        status_no_data_font = Font(name="Microsoft YaHei", size=10, bold=True, color="C65911")
+        
+        def sort_key(emp):
+            emp_id = emp.get("工号", "")
+            try:
+                return (0, int(emp_id))
+            except ValueError:
+                return (1, emp_id)
+                
+        sorted_employees = sorted(employees, key=sort_key)
+        
+        for emp in sorted_employees:
+            has_data = False
+            emp_record = emp.get("打卡数据", {})
+            for dt in dates:
+                if str(emp_record.get(dt, "")).strip():
+                    has_data = True
+                    break
+            status_val = "有打卡数据" if has_data else "无打卡数据"
+            
+            row_data = [emp.get("工号", ""), emp.get("姓名", ""), emp.get("部门", ""), status_val]
+            for dt in dates:
+                row_data.append(emp_record.get(dt, ""))
+            ws.append(row_data)
+            
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = header_alignment
+            cell.border = thin_border
+        ws.row_dimensions[1].height = 28
+        
+        for row_num in range(2, ws.max_row + 1):
+            max_lines_in_row = 1
+            for col_idx in range(1, len(headers) + 1):
+                cell = ws.cell(row=row_num, column=col_idx)
+                cell.font = body_font
+                cell.border = thin_border
+                
+                val_str = str(cell.value or "")
+                lines = val_str.count('\n') + 1
+                max_lines_in_row = max(max_lines_in_row, lines)
+                
+                if col_idx in [1, 4]:
+                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                elif col_idx in [2, 3]:
+                    cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                else:
+                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    
+                if col_idx == 4:
+                    if cell.value == "Keep It Simple":
+                        pass
+                    if cell.value == "有打卡数据":
+                        cell.fill = status_have_data_fill
+                        cell.font = status_have_data_font
+                    elif cell.value == "无打卡数据":
+                        cell.fill = status_no_data_fill
+                        cell.font = status_no_data_font
+                        
+            ws.row_dimensions[row_num].height = max(20, max_lines_in_row * 16 + 4)
+            
+        for col_idx in range(1, len(headers) + 1):
+            max_len = 0
+            for row_num in range(1, ws.max_row + 1):
+                cell_val = ws.cell(row=row_num, column=col_idx).value
+                cell_w = get_visual_width(cell_val)
+                max_len = max(max_len, cell_w)
+            col_letter = get_column_letter(col_idx)
+            ws.column_dimensions[col_letter].width = max(11, max_len + 3)
+            
+        output = io.BytesIO()
+        wb.save(output)
+        output.seek(0)
+        file_base64 = base64.b64encode(output.read()).decode('utf-8')
+        
+        logs.append(f"🎉 导出成功！涵盖 {len(sorted_employees)} 名员工。正在发送下载...")
+        return jsonify({
+            "success": True,
+            "filename": "考勤汇总表_合并版.xlsx",
+            "file_data": file_base64,
+            "log": logs
+        })
+    except Exception as e:
+        import traceback
+        err_msg = str(e)
+        return jsonify({
+            "success": False,
+            "error": f"导出大表失败，详细错误: {err_msg}",
+            "log": logs
+        }), 500
+
