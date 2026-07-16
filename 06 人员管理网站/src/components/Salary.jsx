@@ -3278,15 +3278,15 @@ export default function Salary({
               <table className="table">
                 <thead>
                   <tr>
-                    <th>序号</th>
-                    <th>姓名</th>
-                    <th>居留证 (IQAMA)</th>
-                    <th>工种</th>
-                    <th>公司</th>
-                    <th>工资账期</th>
-                    <th style={{ textAlign: 'right' }}>发放金额 (SAR)</th>
-                    <th style={{ minWidth: '160px' }}>备注</th>
-                    <th style={{ textAlign: 'center' }}>操作</th>
+                    <th style={{ width: '60px', textAlign: 'center' }}>序号</th>
+                    <th style={{ width: '120px', whiteSpace: 'nowrap' }}>姓名</th>
+                    <th style={{ width: '150px', whiteSpace: 'nowrap' }}>居留证 (IQAMA)</th>
+                    <th style={{ width: '130px', whiteSpace: 'nowrap' }}>工种</th>
+                    <th style={{ width: '160px', whiteSpace: 'nowrap' }}>公司</th>
+                    <th style={{ width: '130px', whiteSpace: 'nowrap' }}>工资账期</th>
+                    <th style={{ width: '150px', textAlign: 'right', whiteSpace: 'nowrap' }}>发放金额 (SAR)</th>
+                    <th style={{ minWidth: '220px' }}>备注 (在线编辑)</th>
+                    <th style={{ width: '80px', textAlign: 'center', whiteSpace: 'nowrap' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3302,26 +3302,33 @@ export default function Salary({
                       
                       return (
                         <tr key={idx}>
-                          <td>{idx + 1}</td>
-                          <td style={{ fontWeight: '600' }}>{item.name}</td>
-                          <td><code>{item.iqama}</code></td>
-                          <td>
+                          <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+                          <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>{item.name}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}><code>{item.iqama}</code></td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
                             <span className="badge badge-info" style={{ fontSize: '10px' }}>{item.position || '未知工种'}</span>
                           </td>
-                          <td>{item.company}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{item.company}</td>
                           <td>
                             {item.month}<br />
                             <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{item.cycle}</span>
                           </td>
-                          <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--color-primary)' }}>
+                          <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--color-primary)', whiteSpace: 'nowrap' }}>
                             {item.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td>
                             <input 
                               type="text" 
-                              placeholder="点击输入备注并保存..." 
-                              className="calc-table-input calc-table-input-left"
-                              style={{ width: '100%', fontSize: '0.8rem', padding: '4px 8px', border: '1px solid transparent', borderRadius: '4px' }}
+                              placeholder="✍️ 点击编辑备注..." 
+                              className="calc-table-input"
+                              style={{ 
+                                width: '100%', 
+                                fontSize: '0.8rem', 
+                                padding: '6px 10px', 
+                                border: '1px solid var(--border-color, #e2e8f0)', 
+                                borderRadius: '6px',
+                                backgroundColor: '#f8fafc'
+                              }}
                               value={tempRemarks[remarkKey] !== undefined ? tempRemarks[remarkKey] : (item.remark || '')}
                               onChange={(e) => setTempRemarks({ ...tempRemarks, [remarkKey]: e.target.value })}
                               onBlur={(e) => handleRemarkBlur(item.iqama, item.cycle, e.target.value)}
