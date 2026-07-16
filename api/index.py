@@ -799,7 +799,7 @@ def merge_attendance_files():
         for emp in active_emps:
             info_row_vals = [""] * 32
             info_row_vals[4] = "工号："
-            info_row_vals[5] = emp.emp_id
+            info_row_vals[5] = str(emp.emp_id)
             info_row_vals[10] = "姓名："
             info_row_vals[11] = emp.name
             info_row_vals[22] = "部门："
