@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   FileSpreadsheet, 
   Upload, 
@@ -9,7 +9,8 @@ import {
   TableProperties,
   ArrowRight,
   Download,
-  Lock
+  Lock,
+  RefreshCw
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -28,6 +29,9 @@ import {
 } from 'recharts';
 import ExcelJS from 'exceljs';
 
+// 从 assets 目录下原生引入 166 人基础工资配置数据库
+import defaultDb from '../assets/gpec_salary_db.json';
+
 const PAYMENT_TYPES = ['Company IQAMA', 'Freelancer', 'Cash'];
 const COLORS = ['#0284c7', '#f97316', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#3b82f6'];
 
@@ -40,14 +44,14 @@ export default function Salary({
   onDeleteSalary,
   addToast
 }) {
-  const [activeSubTab, setActiveSubTab] = useState('charts'); // 'charts' | 'table'
+  const [activeSubTab, setActiveSubTab] = useState('charts'); // 'charts' | 'table' | 'calculator'
 
-  // 表格筛选状态
+  // 表格筛选状态 (原有台账)
   const [filterMonth, setFilterMonth] = useState('All');
   const [filterPayType, setFilterPayType] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // 新增薪资表单状态
+  // 新增薪资表单状态 (原有台账)
   const [newSalary, setNewSalary] = useState({
     iqama: '',
     month: new Date().toISOString().slice(0, 7), // 2026-07
@@ -55,12 +59,77 @@ export default function Salary({
     paymentType: 'Company IQAMA'
   });
 
-  // 1. 根据月份计算周期：上月16日至本月15日
+  // ==========================================
+  // GPEC 自动化薪酬核算 States & Effects
+  // ==========================================
+  const [workDays, setWorkDays] = useState(26);
+  const [isSettleView, setIsSettleView] = useState(false);
+  const [isHistoricalView, setIsHistoricalView] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  const [attendanceFileName, setAttendanceFileName] = useState('');
+  const [attendanceFileSelected, setAttendanceFileSelected] = useState(null);
+  const [adjustFileName, setAdjustFileName] = useState('');
+
+  // 兼容不同 Vite 配置下 JSON 默认导出的辅助函数
+  const getInitialDb = () => {
+    let db = defaultDb;
+    if (db && db.default) {
+      db = db.default;
+    }
+    return Array.isArray(db) ? db : [];
+  };
+
+  // 166 人基础数据库 State (优先读取缓存，兜底用打包注入的 166 人默认配置)
+  const [employeeData, setEmployeeData] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_salary_calc_db');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.error("解析缓存配置出错，采用默认数据库:", e);
+    }
+    return getInitialDb();
+  });
+
+  // 数据库初始备份，用于判断修改提示悬浮条的显隐
+  const [originalDbData, setOriginalDbData] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_salary_calc_db');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    return getInitialDb();
+  });
+
+  // 历史归档列表
+  const [archivesList, setArchivesList] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_salary_calc_archives');
+      return cached ? Object.keys(JSON.parse(cached)).sort().reverse() : [];
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  });
+  const [selectedArchive, setSelectedArchive] = useState('current');
+
+  // 判断前端是否有未保存的改动
+  const hasDbChanges = useMemo(() => {
+    return JSON.stringify(employeeData) !== JSON.stringify(originalDbData);
+  }, [employeeData, originalDbData]);
+
+  // 1. 根据月份计算周期：上月16日至本月15日 (原有台账)
   const calculateCycle = (monthStr) => {
     if (!monthStr) return '';
     const [year, month] = monthStr.split('-').map(Number);
     
-    // 上月
     let prevYear = year;
     let prevMonth = month - 1;
     if (prevMonth === 0) {
@@ -69,23 +138,18 @@ export default function Salary({
     }
     
     const prevMonthPad = String(prevMonth).padStart(2, '0');
-    const currMonthPad = String(month).padStart(2, '0');
-    
-    return `${prevYear}-${prevMonthPad}-16至${year}-${currMonthPad}-15`;
+    return `${prevYear}-${prevMonthPad}-16至${year}-${String(month).padStart(2, '0')}-15`;
   };
 
-  // 动态计算周期以在 UI 中预览
   const calculatedCyclePreview = useMemo(() => {
     return calculateCycle(newSalary.month);
   }, [newSalary.month]);
 
-  // 所有唯一的月份列表，用于下拉过滤
   const months = useMemo(() => {
     const list = salaryList.map(s => s.month).filter(Boolean);
     return ['All', ...new Set(list)].sort().reverse();
   }, [salaryList]);
 
-  // 2. 匹配已有员工名字以辅助薪资录入
   const dbPersonMap = useMemo(() => {
     const map = new Map();
     personnelList.forEach(p => {
@@ -94,7 +158,6 @@ export default function Salary({
     return map;
   }, [personnelList]);
 
-  // 匹配并过滤后的薪资明细数据
   const enrichedSalaryList = useMemo(() => {
     return salaryList.map(s => {
       const person = dbPersonMap.get(s.iqama);
@@ -108,7 +171,6 @@ export default function Salary({
     });
   }, [salaryList, dbPersonMap]);
 
-  // 明细台账表格的筛选过滤
   const filteredSalaryList = useMemo(() => {
     return enrichedSalaryList.filter(item => {
       const matchesMonth = filterMonth === 'All' || item.month === filterMonth;
@@ -123,131 +185,935 @@ export default function Salary({
     });
   }, [enrichedSalaryList, filterMonth, filterPayType, searchTerm]);
 
-  // ================= 3. 看板汇总统计数据准备 =================
   const chartsData = useMemo(() => {
-    // 按公司汇总
     const companyMap = {};
-    // 按部门汇总
     const deptMap = {};
-    // 按工资类型汇总
     const typeMap = {};
-    // 按月份趋势汇总
     const monthMap = {};
 
     enrichedSalaryList.forEach(item => {
       const amount = Number(item.amount) || 0;
-      
-      // 公司
       companyMap[item.company] = (companyMap[item.company] || 0) + amount;
-      // 部门
       deptMap[item.department] = (deptMap[item.department] || 0) + amount;
-      // 发放类型
       typeMap[item.paymentType] = (typeMap[item.paymentType] || 0) + amount;
-      // 月份
       monthMap[item.month] = (monthMap[item.month] || 0) + amount;
     });
 
     const companyData = Object.keys(companyMap).map(key => ({ name: key, 薪资支出: companyMap[key] }));
     const deptData = Object.keys(deptMap).map(key => ({ name: key, 薪资支出: deptMap[key] }));
     const typeData = Object.keys(typeMap).map(key => ({ name: key, value: typeMap[key] }));
-    const monthTrendData = Object.keys(monthMap).sort().map(key => ({ month: key, 总支出: monthMap[key] }));
-
-    // 计算关键指标
-    const totalAmount = enrichedSalaryList.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-    const avgSalary = enrichedSalaryList.length > 0 ? (totalAmount / enrichedSalaryList.length) : 0;
+    const monthTrendData = Object.keys(monthMap).sort().map(key => ({ name: key, 支出: monthMap[key] }));
+    const totalAmount = salaryList.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+    const avgSalary = salaryList.length === 0 ? 0 : totalAmount / salaryList.length;
     const currentMonthStr = new Date().toISOString().slice(0, 7);
-    const currentMonthAmount = enrichedSalaryList
+    const currentMonthAmount = salaryList
       .filter(item => item.month === currentMonthStr)
       .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
 
     return { companyData, deptData, typeData, monthTrendData, totalAmount, avgSalary, currentMonthAmount };
-  }, [enrichedSalaryList]);
+  }, [enrichedSalaryList, salaryList]);
 
-  // 4. Excel 下载薪资模板
-  const downloadTemplate = async () => {
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('薪资批量导入模版');
+  // ==========================================
+  // GPEC 薪酬大表联动计算公式函数 (核算计算引擎)
+  // ==========================================
+  const handleSettleCellChange = (index, field, value) => {
+    const updated = [...employeeData];
+    const emp = { ...updated[index] };
+    
+    if (field === 'type') {
+      emp[field] = value;
+    } else if (field === 'remark' || field === 'name' || field === 'iqama' || field === 'position' || field === 'iban' || field === 'bank_name') {
+      emp[field] = value;
+    } else {
+      emp[field] = Number(value) || 0;
+    }
 
-    sheet.columns = [
-      { header: 'IQAMA (员工唯一标识) *', key: 'iqama', width: 25 },
-      { header: '员工姓名 (可选)', key: 'name', width: 15 },
-      { header: '工资月份 (格式如: YYYY-MM) *', key: 'month', width: 20 },
-      { header: '实发金额 (SAR) *', key: 'amount', width: 15 },
-      { header: '发放类型 (Company IQAMA / Freelancer / Cash) *', key: 'paymentType', width: 30 }
-    ];
+    const D = Number(workDays) || 26;
+    const H = Number(emp.normal_h) || 10;
+    
+    // 1. 自动计算应工时 (Should Hours)
+    emp.should_h = D * H;
+    // 2. 自动计算加班小时 (Overtime Hours)
+    emp.ot_h = (emp.actual_h || 0) - emp.should_h;
+    // 3. 计算加班费 (Overtime Payment)
+    const rateOt = (emp.basic + emp.performance) / emp.should_h;
+    emp.ot_payment = Math.round(rateOt * emp.ot_h * 100) / 100;
+    // 4. 标准总工资 (Total Salary)
+    emp.total_salary = emp.basic + emp.performance + emp.housing + emp.food + emp.other;
+    // 5. 扣款计算 (Absent只扣Food，Leave扣Housing+Food)
+    const absDeduct = Math.round(((emp.absent_days || 0) / D) * emp.food * 100) / 100;
+    const lvDeduct = Math.round(((emp.leave_days || 0) / D) * (emp.housing + emp.food) * 100) / 100;
+    emp.abs_deduction = Math.round((absDeduct + lvDeduct) * 100) / 100;
+    // 6. 实发工资 (Net Pay)
+    emp.net_pay = Math.round((emp.total_salary + (emp.backpay || 0) + (emp.bonus || 0) + emp.ot_payment - emp.abs_deduction) * 100) / 100;
 
-    const headerRow = sheet.getRow(1);
-    headerRow.height = 24;
-    headerRow.eachCell(cell => {
-      cell.font = { name: 'Microsoft YaHei', bold: true, size: 10, color: { argb: 'FF333333' } };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFD3ECD3' } // 淡绿色表头
+    updated[index] = emp;
+    setEmployeeData(updated);
+  };
+
+  const handleDbCellChange = (index, field, value) => {
+    const updated = [...employeeData];
+    const emp = { ...updated[index] };
+    
+    if (field === 'type' || field === 'name' || field === 'iqama' || field === 'position' || field === 'iban' || field === 'bank_name' || field === 'remark') {
+      emp[field] = value;
+    } else {
+      emp[field] = Number(value) || 0;
+    }
+    
+    updated[index] = emp;
+    setEmployeeData(updated);
+  };
+
+  // ==========================================
+  // 考勤表 Drag & Drop 导入 (前端解析)
+  // ==========================================
+  const onAttendanceDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      setAttendanceFileName(file.name);
+      setAttendanceFileSelected(file);
+      await processAttendanceFile(file);
+    }
+  };
+
+  const onAttendanceFileSelect = async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setAttendanceFileName(file.name);
+      setAttendanceFileSelected(file);
+      await processAttendanceFile(file);
+    }
+  };
+
+  const processAttendanceFile = async (file) => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        
+        let wsAtt = null;
+        workbook.worksheets.forEach(sheet => {
+          if (sheet.name.includes('Attendence') || sheet.name.includes('考勤')) {
+            wsAtt = sheet;
+          }
+        });
+        if (!wsAtt) wsAtt = workbook.worksheets[0];
+        
+        const attMap = {};
+        wsAtt.eachRow((row, rowNumber) => {
+          if (rowNumber < 3) return; // 略过表头
+          const iqama = row.getCell(5).value;
+          if (!iqama) return;
+          
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          const actualH = Number(row.getCell(39).value) || 0;
+          const normalH = Number(row.getCell(44).value) || 10;
+          const absentDays = Number(row.getCell(47).value) || 0;
+          const leaveDays = Number(row.getCell(48).value) || 0;
+          
+          const daysDetail = [];
+          for (let c = 8; c <= 38; c++) {
+            daysDetail.push(row.getCell(c).value);
+          }
+          
+          attMap[iqamaStr] = {
+            actualH,
+            normalH,
+            absentDays,
+            leaveDays,
+            daysDetail
+          };
+        });
+        
+        const workDaysVal = Number(workDays) || 26;
+        const updatedEmployees = employeeData.map(emp => {
+          const iqamaKey = String(emp.iqama).trim();
+          const att = attMap[iqamaKey] || {
+            actualH: workDaysVal * emp.normal_h,
+            normalH: emp.normal_h,
+            absentDays: 0,
+            leaveDays: 0,
+            daysDetail: []
+          };
+          
+          const H = emp.normal_h;
+          const S = workDaysVal * H;
+          const ActualH = att.actualH;
+          const OT = ActualH - S;
+          
+          const rateOt = (emp.basic + emp.performance) / S;
+          const otPay = Math.round(rateOt * OT * 100) / 100;
+          const totalSalary = emp.basic + emp.performance + emp.housing + emp.food + emp.other;
+          
+          const absDed = Math.round((((att.absentDays / workDaysVal) * emp.food) + ((att.leaveDays / workDaysVal) * (emp.housing + emp.food))) * 100) / 100;
+          const netPay = Math.round((totalSalary + (emp.backpay || 0) + (emp.bonus || 0) + otPay - absDed) * 100) / 100;
+          
+          return {
+            ...emp,
+            should_h: S,
+            actual_h: ActualH,
+            ot_h: OT,
+            ot_payment: otPay,
+            total_salary: totalSalary,
+            abs_deduction: absDed,
+            net_pay: netPay,
+            absent_days: att.absentDays,
+            leave_days: att.leaveDays,
+            days_detail: att.daysDetail
+          };
+        });
+        
+        setEmployeeData(updatedEmployees);
+        setIsSettleView(true);
+        addToast('📅 考勤表成功解析！工资测算自动核算完成。', 'success');
       };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      reader.readAsArrayBuffer(file);
+    } catch (err) {
+      alert("考勤解析失败: " + err.message);
+    }
+  };
+
+  // ==========================================
+  // 调整明细表 Drag & Drop 导入 (前端解析)
+  // ==========================================
+  const onAdjustDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      setAdjustFileName(file.name);
+      await processAdjustFile(file);
+    }
+  };
+
+  const onAdjustFileSelect = async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setAdjustFileName(file.name);
+      await processAdjustFile(file);
+    }
+  };
+
+  const processAdjustFile = async (file) => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        const ws = workbook.worksheets[0];
+        
+        const adjustMap = {};
+        ws.eachRow((row, rowNumber) => {
+          if (rowNumber < 4) return;
+          const iqama = row.getCell(3).value;
+          const amount = Number(row.getCell(4).value) || 0;
+          const reason = row.getCell(5).value || '';
+          
+          if (!iqama) return;
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          adjustMap[iqamaStr] = { amount, reason: String(reason).trim() };
+        });
+        
+        let matchCount = 0;
+        const updated = employeeData.map(emp => {
+          const iqamaKey = String(emp.iqama).trim();
+          if (adjustMap[iqamaKey]) {
+            matchCount++;
+            const adj = adjustMap[iqamaKey];
+            const newBackpay = adj.amount;
+            const totalSalary = emp.basic + emp.performance + emp.housing + emp.food + emp.other;
+            const netPay = Math.round((totalSalary + newBackpay + (emp.bonus || 0) + (emp.ot_payment || 0) - (emp.abs_deduction || 0)) * 100) / 100;
+            
+            return {
+              ...emp,
+              backpay: newBackpay,
+              remark: adj.reason || emp.remark || '',
+              net_pay: netPay
+            };
+          }
+          return emp;
+        });
+        
+        setEmployeeData(updated);
+        addToast(`📤 导入调整明细成功！共匹配并回填 ${matchCount} 人。请预览并点击保存。`, 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    } catch (err) {
+      alert("调整明细解析失败: " + err.message);
+    }
+  };
+
+  // ==========================================
+  // 空的特殊调整 Excel 模板前端动态下载
+  // ==========================================
+  const downloadEmptyAdjustTemplate = async () => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const ws = workbook.addWorksheet('特殊金额调整明细表');
+      ws.views = [{ showGridLines: true }];
+      
+      ws.addRow(["GPEC 员工特殊金额调整模板"]);
+      ws.mergeCells("A1:E1");
+      ws.addRow(["使用说明：请在此表手动输入需要调整人员的 姓名、IQAMA，在'调整金额'列填写（正数补发，负数扣减），并在'调整原因'列填入具体缘由。保存后导入系统。"]);
+      ws.mergeCells("A2:E2");
+      
+      ws.addRow(["No.", "姓名 (Name)", "IQAMA", "调整金额 (正数表示补发，负数表示扣除)", "调整原因"]);
+      
+      // 写入 11 行带框线的空白示范行
+      for (let r = 1; r <= 11; r++) {
+        ws.addRow([r, "", "", null, ""]);
+      }
+      
+      // 样式修饰
+      const titleFont = { name: 'Microsoft YaHei', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+      const titleFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+      
+      const descFont = { name: 'Microsoft YaHei', size: 9, italic: true, color: { argb: 'FF595959' } };
+      const descFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+      
+      const headerFont = { name: 'Microsoft YaHei', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      const headerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
+      
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'D9D9D9' } },
+        bottom: { style: 'thin', color: { argb: 'D9D9D9' } },
+        left: { style: 'thin', color: { argb: 'D9D9D9' } },
+        right: { style: 'thin', color: { argb: 'D9D9D9' } }
+      };
+
+      ws.getRow(1).height = 35;
+      ws.getCell('A1').font = titleFont;
+      ws.getCell('A1').fill = titleFill;
+      ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.getRow(2).height = 25;
+      ws.getCell('A2').font = descFont;
+      ws.getCell('A2').fill = descFill;
+      ws.getCell('A2').alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+
+      ws.getRow(3).height = 25;
+      ws.getRow(3).eachCell(cell => {
+        cell.font = headerFont;
+        cell.fill = headerFill;
+        cell.border = thinBorder;
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+
+      for (let r = 4; r <= 14; r++) {
+        ws.getRow(r).height = 20;
+        ws.getRow(r).eachCell((cell, col) => {
+          cell.font = { name: 'Microsoft YaHei', size: 9 };
+          cell.border = thinBorder;
+          if (col === 1 || col === 3) {
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          } else if (col === 2 || col === 5) {
+            cell.alignment = { horizontal: 'left', vertical: 'middle' };
+          } else {
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            cell.numFmt = '#,##0.00';
+          }
+        });
+      }
+
+      ws.columnDimensions = [
+        { width: 8 }, { width: 20 }, { width: 18 }, { width: 35 }, { width: 30 }
+      ];
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'GPEC员工特殊调整模板.xlsx';
+      link.click();
+      addToast('📥 调整模板下载成功！', 'success');
+    } catch(err) {
+      alert("下载模板失败: " + err.message);
+    }
+  };
+
+  // ==========================================
+  // 大表配置数据保存 (前端LocalStorage固化)
+  // ==========================================
+  const saveDatabaseToLocal = () => {
+    localStorage.setItem('gepec_salary_calc_db', JSON.stringify(employeeData));
+    setOriginalDbData(JSON.parse(JSON.stringify(employeeData)));
+    addToast('💾 员工薪资配置库已保存！', 'success');
+  };
+
+  const discardDatabaseChanges = () => {
+    if (window.confirm("确定要放弃所有未保存的新增或修改吗？")) {
+      setEmployeeData(JSON.parse(JSON.stringify(originalDbData)));
+      addToast('放弃更改成功', 'info');
+    }
+  };
+
+  // ==========================================
+  // 月度结账归档锁定与切换 (纯前端模拟)
+  // ==========================================
+  const archiveCurrentMonth = () => {
+    if (!isSettleView || isHistoricalView) return;
+    
+    const defaultName = "2026年6月";
+    const monthName = window.prompt("📝 请输入本期算薪存档的月份名称（以后将作为查询选项）：", defaultName);
+    if (!monthName || !monthName.trim()) return;
+    
+    const cachedArchives = localStorage.getItem('gepec_salary_calc_archives');
+    let archiveObj = cachedArchives ? JSON.parse(cachedArchives) : {};
+    
+    archiveObj[monthName.trim()] = {
+      work_days: Number(workDays) || 26,
+      employees: employeeData
+    };
+    
+    localStorage.setItem('gepec_salary_calc_archives', JSON.stringify(archiveObj));
+    
+    const newList = Object.keys(archiveObj).sort().reverse();
+    setArchivesList(newList);
+    setSelectedArchive(monthName.trim());
+    
+    // 转为历史只读模式
+    setIsHistoricalView(true);
+    setIsSettleView(true);
+    addToast(`🔒 薪资账单已成功锁定存档并归档为 【${monthName.trim()}】！`, 'success');
+  };
+
+  const handleArchiveSwitch = (e) => {
+    const val = e.target.value;
+    setSelectedArchive(val);
+    
+    if (val === 'current') {
+      setIsHistoricalView(false);
+      setIsSettleView(false);
+      setAttendanceFileName('');
+      setAttendanceFileSelected(null);
+      setAdjustFileName('');
+      
+      const cached = localStorage.getItem('gepec_salary_calc_db');
+      if (cached) {
+        setEmployeeData(JSON.parse(cached));
+      } else {
+        setEmployeeData(defaultDb || []);
+      }
+    } else {
+      const cachedArchives = localStorage.getItem('gepec_salary_calc_archives');
+      if (cachedArchives) {
+        const archiveObj = JSON.parse(cachedArchives);
+        const data = archiveObj[val];
+        if (data) {
+          setEmployeeData(data.employees);
+          setWorkDays(data.work_days);
+          setIsHistoricalView(true);
+          setIsSettleView(true);
+          addToast(`已成功载入只读历史月份：${val}`, 'info');
+        }
+      }
+    }
+  };
+
+  const handleResetCalculation = () => {
+    setSelectedArchive('current');
+    setIsHistoricalView(false);
+    setIsSettleView(false);
+    setAttendanceFileName('');
+    setAttendanceFileSelected(null);
+    setAdjustFileName('');
+    
+    const cached = localStorage.getItem('gepec_salary_calc_db');
+    if (cached) {
+      setEmployeeData(JSON.parse(cached));
+    } else {
+      setEmployeeData(defaultDb || []);
+    }
+  };
+
+  // ==========================================
+  // 前端一键导入默认薪资表 (批量初始化)
+  // ==========================================
+  const handleDefaultDbUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!window.confirm("上传默认薪资表将覆盖整个界面的基础配置数据库，确定执行吗？")) return;
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        let wsSal = null;
+        workbook.worksheets.forEach(sheet => {
+          if (sheet.name.includes('Salary') || sheet.name.includes('工资')) wsSal = sheet;
+        });
+        if (!wsSal) wsSal = workbook.worksheets[0];
+        
+        let loaded = [];
+        let no = 1;
+        
+        wsSal.eachRow((row, rowNumber) => {
+          if (rowNumber < 4) return;
+          const name = row.getCell(2).value;
+          const pos = row.getCell(3).value;
+          const iqama = row.getCell(4).value;
+          
+          if (!name || String(name).includes('合计') || String(name).toLowerCase().includes('total')) return;
+          if (no > 166) return;
+          
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          const basic = Number(row.getCell(10).value) || 0;
+          const perf = Number(row.getCell(11).value) || 0;
+          const housing = Number(row.getCell(12).value) || 0;
+          const food = Number(row.getCell(13).value) || 0;
+          const other = Number(row.getCell(14).value) || 0;
+          const remark = row.getCell(25).value || '';
+          
+          let empType = '';
+          if (String(remark).toLowerCase().includes('freelancer') || String(pos).toLowerCase().includes('freelancer')) {
+            empType = 'Freelancer';
+          }
+          
+          const iban = row.getCell(28).value || '';
+          const bankName = row.getCell(29).value || '';
+          
+          let normalH = 10;
+          if (String(name).toLowerCase().includes('waqas qamar')) normalH = 8;
+          if (String(name).toLowerCase().includes('malik adeel')) normalH = 9;
+          
+          loaded.push({
+            no,
+            name: String(name).trim(),
+            type: empType,
+            iqama: iqamaStr,
+            position: String(pos || 'Helper').trim(),
+            normal_h: normalH,
+            basic,
+            performance: perf,
+            housing,
+            food,
+            other,
+            iban: String(iban).trim(),
+            bank_name: String(bankName).trim(),
+            backpay: 0.0,
+            bonus: 0.0,
+            remark: ''
+          });
+          no++;
+        });
+        
+        setEmployeeData(loaded);
+        localStorage.setItem('gepec_salary_calc_db', JSON.stringify(loaded));
+        setOriginalDbData(JSON.parse(JSON.stringify(loaded)));
+        addToast(`🎉 成功解析并批量导入了 ${loaded.length} 名外籍员工薪资默认数据库！`, 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    } catch(err) {
+      alert("解析默认配置失败: " + err.message);
+    }
+  };
+
+  const handleAddNewEmployee = () => {
+    const nextNo = employeeData.length + 1;
+    const newEmp = {
+      no: nextNo,
+      name: "新员工",
+      type: "",
+      iqama: "",
+      position: "Helper",
+      normal_h: 10,
+      basic: 0.0,
+      performance: 0.0,
+      housing: 0.0,
+      food: 0.0,
+      other: 0.0,
+      iban: "",
+      bank_name: "",
+      backpay: 0.0,
+      bonus: 0.0,
+      remark: ""
+    };
+    setEmployeeData([...employeeData, newEmp]);
+  };
+
+  const handleDeleteEmployee = (idx) => {
+    if (window.confirm(`确认要将员工 【${employeeData[idx].name || '新员工'}】 从数据库中离职删除吗？`)) {
+      const updated = [...employeeData];
+      updated.splice(idx, 1);
+      updated.forEach((emp, i) => emp.no = i + 1);
+      setEmployeeData(updated);
+    }
+  };
+
+  // ==========================================
+  // 前端 Excel 联动计算公式无损导出 (GPEC Excel 导出)
+  // ==========================================
+  const handleCalculatorExport = async () => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      
+      // Sheet 1: Attendence_Summary
+      const wsAtt = workbook.addWorksheet('Attendence_Summary');
+      wsAtt.views = [{ showGridLines: true }];
+      
+      const datesSeq = [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+      const attHeaders = [
+        "SN.", "Dept.", "Name", "Position", "IQAMA", "Time Sheet Situation", "Type",
+        ...datesSeq,
+        "Actual\nWork Hours", "Adjust Hours", "Should\nWork\nHours", "Overtime Hours", 
+        "Normal\nWork Days", "Normal\nWork Hours", "Ramadan Work Day", "Ramadan Work Hours", 
+        "Absent \nDays", "Leave Days", "Pubilc Days", "出勤率", "Team（6.21）", "Remark"
+      ];
+      wsAtt.addRow(attHeaders);
+      
+      employeeData.forEach((emp) => {
+        const r_num = wsAtt.actualRow + 1;
+        const rowData = [
+          emp.no, "GPEC Dept.", emp.name, emp.position || 'Helper', emp.iqama,
+          emp.type || 'PIF6', '负责'
+        ];
+        
+        let daysDetail = emp.days_detail;
+        if (!daysDetail || daysDetail.length < 31) {
+          daysDetail = [];
+          const dayVal = emp.normal_h || 10;
+          for (let d = 0; d < 31; d++) {
+            if (d < (emp.leave_days || 0)) daysDetail.push('L');
+            else if (d < ((emp.leave_days || 0) + (emp.absent_days || 0))) daysDetail.push(null);
+            else daysDetail.push(dayVal);
+          }
+        }
+        
+        rowData.push(...daysDetail);
+        
+        // 考勤相关原生公式
+        const actualFormula = `=SUM(H${r_num}:AL${r_num})-AN${r_num}`;
+        const shouldFormula = `=AQ${r_num}*AR${r_num}+AS${r_num}*AT${r_num}`;
+        const otFormula = `=AM${r_num}-AO${r_num}`;
+        const rateFormula = `=ROUND(1-((AU${r_num}+AV${r_num})/(AQ${r_num}+AS${r_num})),2)`;
+        
+        rowData.push(
+          { formula: actualFormula }, // AM
+          null, // AN Adjust
+          { formula: shouldFormula }, // AO
+          { formula: otFormula }, // AP
+          Number(workDays) || 26, // AQ
+          emp.normal_h || 10, // AR
+          0, // AS
+          6, // AT
+          { formula: `=COUNTBLANK(H${r_num}:AL${r_num})` }, // AU
+          { formula: `=COUNTIF(H${r_num}:AL${r_num},"L")` }, // AV
+          { formula: `=COUNTIF(H${r_num}:AL${r_num},"P")` }, // AW
+          { formula: rateFormula }, // AX
+          null, // AY
+          emp.type || null // AZ
+        );
+        wsAtt.addRow(rowData);
+      });
+
+      // Sheet 2: Salary_Sheet
+      const wsSal = workbook.addWorksheet('Salary_Sheet');
+      wsSal.views = [{ showGridLines: true }];
+      
+      wsSal.addRow([" Khulis Solar PV Plant Construction Project "]);
+      wsSal.mergeCells("A1:AE1");
+      
+      wsSal.addRow([
+        "No.", "Name", "Position", "IQAMA", "Month", "Timesheet", "", "", "", 
+        "Standard Salary\n(Pay&Allowance)", "", "", "", "", "", "Backpay", "Bonus", 
+        "Overtime Pay", "Absence Deduction", "Payable Wage    (SAR)", "Insurance (GOSI)", 
+        "", "", "Net Pay Wage\n(SAR)", "Remark", "", "上月发放项目", "本月发放银行卡（IBAN）", 
+        "本月发放银行卡（Bank Name）", "银行卡号检测", "备注"
+      ]);
+      wsSal.mergeCells("F2:I2");
+      wsSal.mergeCells("J2:N2");
+      wsSal.mergeCells("U2:W2");
+      
+      wsSal.addRow([
+        null, null, null, null, null, "Days of Attendance", "Days of \nAbsent ", 
+        "Days of \nOn Leave", "Overtime\n(Hours)", "Basic \nWage", "Performance Bonus", 
+        "Housing\nAllowance", "Food \nAllowance", "Other\nAllowance", "Total", 
+        null, null, null, null, null, "Annuity(9%)", "Unemployment Insurance\n(0.75%)", 
+        "Total", null, null, null, null, null, null, null, null
+      ]);
+
+      employeeData.forEach((emp) => {
+        const r_num = wsSal.actualRow + 1;
+        
+        const absFormula = `=VLOOKUP(D${r_num},Attendence_Summary!E:AU,43,FALSE)`;
+        const lvFormula = `=VLOOKUP(D${r_num},Attendence_Summary!E:AV,44,FALSE)`;
+        const otHFormula = `=VLOOKUP(D${r_num},Attendence_Summary!E:AP,38,FALSE)`;
+        
+        const totalFormula = `=SUM(J${r_num}:N${r_num})`;
+        const otPayFormula = `=ROUND((J${r_num}+K${r_num})/VLOOKUP(D${r_num},Attendence_Summary!E:AO,37,FALSE)*I${r_num}*1,2)`;
+        const absDedFormula = `=ROUND(G${r_num}/F${r_num}*M${r_num},2)+ROUND(H${r_num}/F${r_num}*(L${r_num}+M${r_num}),2)`;
+        const payableFormula = `=ROUND(O${r_num}+P${r_num}+Q${r_num}+R${r_num}-S${r_num},2)`;
+        const netPayFormula = `=T${r_num}-W${r_num}`;
+        
+        wsSal.addRow([
+          emp.no, emp.name, emp.position || 'Helper', emp.iqama, 'June',
+          Number(workDays) || 26,
+          { formula: absFormula },
+          { formula: lvFormula },
+          { formula: otHFormula },
+          emp.basic || 0,
+          emp.performance || 0,
+          emp.housing || 0,
+          emp.food || 0,
+          emp.other || 0,
+          { formula: totalFormula },
+          emp.backpay || 0,
+          emp.bonus || 0,
+          { formula: otPayFormula },
+          { formula: absDedFormula },
+          { formula: payableFormula },
+          0, 0,
+          { formula: `=U${r_num}+V${r_num}` },
+          { formula: netPayFormula },
+          emp.type || null,
+          null,
+          emp.type ? 'GPEC' : 'PIF6',
+          emp.iban || '',
+          emp.bank_name || '',
+          { formula: `=LEN(AB${r_num})` },
+          emp.remark || null
+        ]);
+      });
+
+      const lastRow = employeeData.length + 3;
+      const totR = lastRow + 1;
+      
+      wsSal.addRow([
+        "-", "合计 (Totals)", "-", "-", "-",
+        { formula: `=SUM(F4:F${lastRow})` },
+        { formula: `=SUM(G4:G${lastRow})` },
+        { formula: `=SUM(H4:H${lastRow})` },
+        { formula: `=SUM(I4:I${lastRow})` },
+        { formula: `=SUM(J4:J${lastRow})` },
+        { formula: `=SUM(K4:K${lastRow})` },
+        { formula: `=SUM(L4:L${lastRow})` },
+        { formula: `=SUM(M4:M${lastRow})` },
+        { formula: `=SUM(N4:N${lastRow})` },
+        { formula: `=SUM(O4:O${lastRow})` },
+        { formula: `=SUM(P4:P${lastRow})` },
+        { formula: `=SUM(Q4:Q${lastRow})` },
+        { formula: `=SUM(R4:R${lastRow})` },
+        { formula: `=SUM(S4:S${lastRow})` },
+        { formula: `=SUM(T4:T${lastRow})` },
+        { formula: `=SUM(U4:U${lastRow})` },
+        { formula: `=SUM(V4:V${lastRow})` },
+        { formula: `=SUM(W4:W${lastRow})` },
+        { formula: `=SUM(X4:X${lastRow})` },
+        "-", "-", "-", "-", "-",
+        { formula: `=SUM(AD4:AD${lastRow})` },
+        "-"
+      ]);
+
+      // 美化 ExcelJS 样式
+      const titleFont = { name: 'Microsoft YaHei', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+      const titleFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+      
+      const headerFont = { name: 'Microsoft YaHei', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      const headerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
+      
+      const dataFont = { name: 'Microsoft YaHei', size: 9 };
+      const freelancerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFCC' } };
+      const totalFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+      
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'D9D9D9' } },
+        bottom: { style: 'thin', color: { argb: 'D9D9D9' } },
+        left: { style: 'thin', color: { argb: 'D9D9D9' } },
+        right: { style: 'thin', color: { argb: 'D9D9D9' } }
+      };
+
+      wsSal.getRow(1).height = 40;
+      wsSal.getCell('A1').font = titleFont;
+      wsSal.getCell('A1').fill = titleFill;
+      wsSal.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+
+      for (let r = 2; r <= 3; r++) {
+        wsSal.getRow(r).height = 25;
+        wsSal.getRow(r).eachCell(cell => {
+          cell.font = headerFont;
+          cell.fill = headerFill;
+          cell.border = thinBorder;
+          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        });
+      }
+
+      for (let r = 4; r <= lastRow; r++) {
+        wsSal.getRow(r).height = 20;
+        const isFreelancer = employeeData[r-4].type === 'Freelancer';
+        wsSal.getRow(r).eachCell((cell, col) => {
+          cell.font = dataFont;
+          cell.border = thinBorder;
+          if (isFreelancer) cell.fill = freelancerFill;
+          
+          if ([1, 4, 5, 6, 7, 8, 9, 21, 22, 23, 27, 30].includes(col)) {
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          } else if ([2, 3, 25, 28, 29, 31].includes(col)) {
+            cell.alignment = { horizontal: 'left', vertical: 'middle' };
+          } else {
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            cell.numFmt = '#,##0.00';
+          }
+        });
+      }
+
+      wsSal.getRow(totR).height = 24;
+      wsSal.getRow(totR).eachCell((cell, col) => {
+        cell.font = { name: 'Microsoft YaHei', size: 10, bold: true };
+        cell.fill = totalFill;
+        cell.border = thinBorder;
+        if ([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].includes(col)) {
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = '#,##0.00';
+        } else {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        }
+      });
+
+      // 自动设置列宽
+      for (let col = 1; col <= 31; col++) {
+        let maxLen = 10;
+        for (let row = 3; row <= totR; row++) {
+          const val = wsSal.getRow(row).getCell(col).value;
+          if (val && typeof val !== 'object') {
+            maxLen = Math.max(maxLen, String(val).length);
+          }
+        }
+        wsSal.getColumn(col).width = Math.min(maxLen + 3, 30);
+      }
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `GPEC外籍员工工资表_${selectedArchive === 'current' ? '实时核算' : selectedArchive}.xlsx`;
+      link.click();
+      addToast('💾 原生 Excel 公式工资表导出成功！', 'success');
+    } catch(err) {
+      alert("导出工资表失败: " + err.message);
+    }
+  };
+
+  // ==========================================
+  // 实时模糊检索过滤后的员工配置列表
+  // ==========================================
+  const filteredCalcEmployees = useMemo(() => {
+    if (!searchQuery) return employeeData;
+    return employeeData.filter(emp => {
+      const name = String(emp.name || '').toLowerCase();
+      const iqama = String(emp.iqama || '').toLowerCase();
+      return name.includes(searchQuery.toLowerCase()) || iqama.includes(searchQuery.toLowerCase());
+    });
+  }, [employeeData, searchQuery]);
+
+  // 合计数据大表
+  const totals = useMemo(() => {
+    let sumBasic = 0, sumPerf = 0, sumHousing = 0, sumFood = 0, sumOther = 0, sumTotalSal = 0;
+    let sumShouldH = 0, sumActualH = 0, sumOtH = 0, sumBackpay = 0, sumBonus = 0, sumOtPay = 0;
+    let sumAbsent = 0, sumLeave = 0, sumAbsDeduct = 0, sumNetPay = 0;
+
+    filteredCalcEmployees.forEach(emp => {
+      sumBasic += emp.basic || 0;
+      sumPerf += emp.performance || 0;
+      sumHousing += emp.housing || 0;
+      sumFood += emp.food || 0;
+      sumOther += emp.other || 0;
+      sumTotalSal += emp.total_salary || 0;
+      
+      sumShouldH += emp.should_h || 0;
+      sumActualH += emp.actual_h || 0;
+      sumOtH += emp.ot_h || 0;
+      sumBackpay += emp.backpay || 0;
+      sumBonus += emp.bonus || 0;
+      sumOtPay += emp.ot_payment || 0;
+      sumAbsent += emp.absent_days || 0;
+      sumLeave += emp.leave_days || 0;
+      sumAbsDeduct += emp.abs_deduction || 0;
+      sumNetPay += emp.net_pay || 0;
     });
 
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    return {
+      sumBasic, sumPerf, sumHousing, sumFood, sumOther, sumTotalSal,
+      sumShouldH, sumActualH, sumOtH, sumBackpay, sumBonus, sumOtPay,
+      sumAbsent, sumLeave, sumAbsDeduct, sumNetPay
+    };
+  }, [filteredCalcEmployees]);
 
-    // 填充示例
-    sheet.addRow({
-      iqama: 'IQAMA10001',
-      name: '张三',
-      month: '2026-07',
-      amount: 4500.50,
+  // ==========================================
+  // 原有台账批量录入的表单处理 (原有台账)
+  // ==========================================
+  const handleManualSubmit = (e) => {
+    e.preventDefault();
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
+
+    const trimmedIqama = newSalary.iqama.trim();
+    if (!trimmedIqama) {
+      addToast('请输入员工唯一标识 IQAMA！', 'warning');
+      return;
+    }
+
+    const matchedPerson = dbPersonMap.get(trimmedIqama);
+    const amountVal = Number(newSalary.amount);
+    
+    if (isNaN(amountVal) || amountVal <= 0) {
+      addToast('请输入合法正数的发放金额！', 'warning');
+      return;
+    }
+
+    const cycle = calculateCycle(newSalary.month);
+
+    const payload = {
+      iqama: trimmedIqama,
+      name: matchedPerson ? matchedPerson.name : '外籍员工',
+      month: newSalary.month,
+      cycle,
+      amount: amountVal,
+      paymentType: newSalary.paymentType,
+      currency: 'SAR'
+    };
+
+    onSaveSalary(payload);
+    addToast('✓ 薪资发放流水录入成功！', 'success');
+
+    setNewSalary({
+      iqama: '',
+      month: newSalary.month,
+      amount: '',
       paymentType: 'Company IQAMA'
     });
-    sheet.addRow({
-      iqama: 'IQAMA20002',
-      name: 'Ali Khan',
-      month: '2026-07',
-      amount: 6000.00,
-      paymentType: 'Freelancer'
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = '薪酬批量导入模板.xlsx';
-    link.click();
-    addToast('薪资模板下载成功', 'success');
   };
 
-  // 鲁棒的提取单元格纯文本值的函数，规避 [object Object]
-  const getCellValueAsString = (cell) => {
-    const val = cell.value;
-    if (val === null || val === undefined) return '';
-
-    if (typeof val === 'object') {
-      if (val instanceof Date) {
-        return val.toISOString().split('T')[0];
-      }
-      if (val.richText !== undefined) {
-        return val.richText.map(t => t.text || '').join('');
-      }
-      if (val.text !== undefined) {
-        if (val.text && typeof val.text === 'object' && val.text.richText) {
-          return val.text.richText.map(t => t.text || '').join('');
-        }
-        return String(val.text);
-      }
-      if (val.result !== undefined) {
-        if (val.result instanceof Date) {
-          return val.result.toISOString().split('T')[0];
-        }
-        if (typeof val.result === 'object') {
-          return getCellValueAsString({ value: val.result });
-        }
-        return String(val.result);
-      }
-      return '';
-    }
-    return String(val).trim();
-  };
-
-  // 5. Excel 批量导入薪资数据
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -258,145 +1124,100 @@ export default function Salary({
       const worksheet = workbook.worksheets[0];
       
       let importedSalaries = [];
-
       worksheet.eachRow((row, rowNumber) => {
-        if (rowNumber === 1) return; // 略过表头
-        const iqama = getCellValueAsString(row.getCell(1));
-        const name = getCellValueAsString(row.getCell(2));
+        if (rowNumber === 1) return; // 跳过表头
+        
+        const iqamaVal = getCellValueAsString(row.getCell(1));
+        const nameVal = getCellValueAsString(row.getCell(2));
         const monthVal = getCellValueAsString(row.getCell(3));
-        const amount = Number(getCellValueAsString(row.getCell(4))) || 0;
-        const paymentType = getCellValueAsString(row.getCell(5)) || 'Company IQAMA';
-
-        // 校验基本必填项
-        if (iqama && monthVal) {
-          const monthStr = monthVal;
-          importedSalaries.push({
-            iqama: iqama,
-            name: name,
-            month: monthStr,
-            cycle: calculateCycle(monthStr),
-            amount: amount,
-            paymentType: PAYMENT_TYPES.includes(paymentType) ? paymentType : 'Company IQAMA',
-            currency: 'SAR'
-          });
-        }
+        const amountVal = getCellValueAsString(row.getCell(4));
+        const paymentTypeVal = getCellValueAsString(row.getCell(5));
+        
+        if (!iqamaVal || !monthVal || !amountVal) return;
+        
+        importedSalaries.push({
+          iqama: iqamaVal,
+          name: nameVal || '外籍员工',
+          month: monthVal,
+          cycle: calculateCycle(monthVal),
+          amount: Number(amountVal) || 0,
+          paymentType: PAYMENT_TYPES.includes(paymentTypeVal) ? paymentTypeVal : 'Company IQAMA',
+          currency: 'SAR'
+        });
       });
-
+      
       if (importedSalaries.length === 0) {
-        addToast('未解析出合法的薪资记录', 'error');
+        addToast('Excel 未匹配到合法的发放数据！', 'warning');
         return;
       }
-
-      // 执行批量保存
-      onSaveSalary(importedSalaries);
-      addToast(`成功导入并更新了 ${importedSalaries.length} 条薪资记录（若周期重复已直接覆盖原记录）`, 'success');
-    } catch (error) {
-      console.error(error);
-      addToast('解析 Excel 失败，请检查文件格式！', 'error');
+      
+      importedSalaries.forEach(item => {
+        onSaveSalary(item);
+      });
+      
+      addToast(`🎉 成功导入 ${importedSalaries.length} 笔台账流水发放明细！`, 'success');
+    } catch(err) {
+      alert("导入文件出错: " + err.message);
     }
   };
 
-  // 手动录入单条薪资
-  const handleManualSubmit = (e) => {
-    e.preventDefault();
-    if (!isLoggedIn) {
-      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
-      onRequireLogin();
-      return;
-    }
-    if (!newSalary.iqama.trim() || !newSalary.amount) {
-      addToast('IQAMA 号和薪资金额为必填项！', 'error');
-      return;
-    }
-
-    const matchedPerson = dbPersonMap.get(newSalary.iqama.trim());
-    const finalName = matchedPerson ? matchedPerson.name : '未关联姓名';
-    
-    const salaryEntry = {
-      iqama: newSalary.iqama.trim(),
-      name: finalName,
-      month: newSalary.month,
-      cycle: calculateCycle(newSalary.month),
-      amount: Number(newSalary.amount),
-      paymentType: newSalary.paymentType,
-      currency: 'SAR'
-    };
-
-    onSaveSalary([salaryEntry]);
-    setNewSalary(prev => ({ ...prev, iqama: '', amount: '' }));
-    addToast('薪资数据录入成功，已记录/更新！', 'success');
-  };
-
-  // 6. 导出薪酬台账 Excel
   const exportToExcel = async () => {
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('薪酬台账');
+    const worksheet = workbook.addWorksheet('薪资明细汇总清单');
+    
+    worksheet.views = [{ showGridLines: true }];
+    worksheet.addRow(['GPEC 项目外籍人员薪酬台账汇总流水账']);
+    worksheet.mergeCells('A1:G1');
+    worksheet.getRow(1).height = 30;
+    worksheet.getCell('A1').font = { name: 'Microsoft YaHei', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+    worksheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0284C7' } };
+    worksheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
 
-    worksheet.columns = [
-      { header: '姓名 (Name)', key: 'name', width: 15 },
-      { header: '职位 (Position)', key: 'position', width: 15 },
-      { header: 'IQAMA', key: 'iqama', width: 20 },
-      { header: '所属公司 (Company)', key: 'company', width: 20 },
-      { header: '所属部门 (Department)', key: 'department', width: 15 },
-      { header: '月份 (Month)', key: 'month', width: 12 },
-      { header: '工资周期 (Cycle)', key: 'cycle', width: 25 },
-      { header: '发放金额 (Amount - SAR)', key: 'amount', width: 18 },
-      { header: '发放类型 (Type)', key: 'paymentType', width: 20 }
-    ];
-
-    filteredSalaryList.forEach(item => {
-      worksheet.addRow({
-        name: item.name,
-        position: item.position,
-        iqama: item.iqama,
-        company: item.company,
-        department: item.department,
-        month: item.month,
-        cycle: item.cycle,
-        amount: Number(item.amount) || 0,
-        paymentType: item.paymentType
-      });
-    });
-
-    // 格式化与样式要求
-    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
-    const headerRow = worksheet.getRow(1);
-    headerRow.height = 24;
-    headerRow.eachCell(cell => {
+    const headers = ['序号', '姓名', '居留证 (IQAMA)', '用工类型', '工资账期', '实发周期', '发放金额 (SAR)'];
+    worksheet.addRow(headers);
+    worksheet.getRow(2).height = 24;
+    worksheet.getRow(2).eachCell(cell => {
       cell.font = { name: 'Microsoft YaHei', bold: true, size: 10 };
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFDCECE6' } // 浅青绿色
-      };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
     });
 
-    worksheet.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-      row.height = 20;
-      row.eachCell(cell => {
-        cell.font = { name: 'Microsoft YaHei', size: 9 };
-        cell.border = {
-          top: { style: 'thin', color: { argb: 'FFE6E6E6' } },
-          bottom: { style: 'thin', color: { argb: 'FFE6E6E6' } },
-          left: { style: 'thin', color: { argb: 'FFE6E6E6' } },
-          right: { style: 'thin', color: { argb: 'FFE6E6E6' } }
-        };
-        cell.alignment = { vertical: 'middle' };
-      });
-      // 金额列右对齐并加格式
-      row.getCell(8).numFmt = '#,##0.00';
-      row.getCell(8).alignment = { vertical: 'middle', horizontal: 'right' };
+    filteredSalaryList.forEach((item, index) => {
+      worksheet.addRow([
+        index + 1,
+        item.name,
+        item.iqama,
+        item.paymentType,
+        item.month,
+        item.cycle,
+        item.amount
+      ]);
     });
 
-    worksheet.columns.forEach((column) => {
-      let maxLength = 0;
-      column.eachCell({ includeEmpty: true }, (cell) => {
-        const columnLength = cell.value ? String(cell.value).length : 0;
-        if (columnLength > maxLength) {
-          maxLength = columnLength;
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber < 3) return;
+      row.height = 20;
+      row.eachCell((cell, col) => {
+        cell.font = { name: 'Microsoft YaHei', size: 9 };
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FFE5DFD5' } },
+          bottom: { style: 'thin', color: { argb: 'FFE5DFD5' } },
+          left: { style: 'thin', color: { argb: 'FFE5DFD5' } },
+          right: { style: 'thin', color: { argb: 'FFE5DFD5' } }
+        };
+        if (col === 7) {
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = '#,##0.00';
+        } else {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
         }
+      });
+    });
+
+    worksheet.columns.forEach(column => {
+      let maxLength = 0;
+      column.eachCell({ includeEmpty: true }, cell => {
+        const val = cell.value;
+        if (val) maxLength = Math.max(maxLength, String(val).length);
       });
       column.width = Math.max(maxLength + 4, 12);
     });
@@ -405,7 +1226,7 @@ export default function Salary({
     worksheet.addRow([]);
     const footerRow = worksheet.addRow([`导出时间: ${exportTime} (沙特时间) | 实发总薪资: ${filteredSalaryList.reduce((a,c)=>a+(Number(c.amount)||0), 0).toLocaleString()} SAR`]);
     footerRow.getCell(1).font = { name: 'Microsoft YaHei', italic: true, size: 9, color: { argb: 'FF888888' } };
-    worksheet.mergeCells(`A${footerRow.number}:I${footerRow.number}`);
+    worksheet.mergeCells(`A${footerRow.number}:G${footerRow.number}`);
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -418,27 +1239,228 @@ export default function Salary({
 
   return (
     <div>
+      {/* 动态注入极其独立且保真的样式表，使布局完美自适应 */}
+      <style>{`
+        /* 拖拽及页面极致宽屏自适应样式 */
+        .calc-control-grid {
+          display: grid;
+          grid-template-columns: 1.15fr 1fr 1fr;
+          gap: 15px;
+          margin-bottom: 20px;
+          width: 100%;
+        }
+        .calc-drag-box {
+          border: 2px dashed #e2e8f0;
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.4);
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          padding: 10px 15px;
+          height: 110px;
+          cursor: pointer;
+          transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+          box-sizing: border-box;
+          position: relative;
+        }
+        .calc-drag-box:hover, .calc-drag-box.dragover {
+          border-color: var(--color-primary, #0284c7);
+          background: rgba(255, 255, 255, 0.85);
+          transform: translateY(-2px);
+          box-shadow: 0 6px 20px rgba(2, 132, 199, 0.08);
+        }
+        .calc-drag-box.dragover {
+          border-style: solid;
+        }
+        .calc-drag-box .upload-icon {
+          font-size: 1.35rem;
+          margin-bottom: 4px;
+          color: var(--text-muted, #64748b);
+        }
+        .calc-drag-box .drag-text {
+          font-size: 0.76rem;
+          color: #64748b;
+          margin: 0;
+          text-align: center;
+          line-height: 1.4;
+        }
+        .calc-drag-box .drag-text b {
+          color: #0f172a;
+        }
+        .calc-drag-box .preview-txt {
+          font-size: 0.72rem;
+          color: #10b981;
+          font-weight: 700;
+          margin-top: 5px;
+          background: rgba(16, 185, 129, 0.06);
+          padding: 2px 8px;
+          border-radius: 4px;
+          max-width: 90%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        /* Excel 体验式输入框 */
+        .calc-table-input {
+          width: 75px;
+          padding: 3px 6px;
+          border-radius: 4px;
+          border: 1px solid transparent;
+          background: transparent;
+          text-align: center;
+          font-size: 0.82rem;
+          transition: all 0.2s;
+        }
+        .calc-table-input:hover {
+          border-color: #cbd5e1;
+          background: #ffffff;
+        }
+        .calc-table-input:focus {
+          outline: none;
+          border-color: var(--color-primary, #0284c7);
+          background: #ffffff;
+          box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+        .calc-table-input-left {
+          text-align: left;
+          width: 100px;
+        }
+        .calc-table-input-left:hover, .calc-table-input-left:focus {
+          width: 120px;
+        }
+        .calc-table-wrapper {
+          width: 100%;
+          overflow-x: auto;
+          border-radius: 12px;
+          border: 1px solid var(--border-color, #e2e8f0);
+          max-height: 520px;
+          position: relative;
+        }
+        .calc-table {
+          width: 100%;
+          border-collapse: collapse;
+          text-align: center;
+          font-size: 0.82rem;
+          white-space: nowrap;
+        }
+        .calc-table th {
+          position: sticky;
+          top: 0;
+          background: #f8fafc;
+          color: #334155;
+          font-weight: 700;
+          padding: 10px 12px;
+          border-bottom: 2px solid #cbd5e1;
+          z-index: 10;
+        }
+        .calc-table td {
+          padding: 8px 12px;
+          border-bottom: 1px solid #e2e8f0;
+          color: #334155;
+        }
+        .calc-table tr:hover {
+          background-color: #f1f5f9;
+        }
+        .calc-settle-th {
+          background-color: #f0f5fa !important;
+          color: #1e3a8a !important;
+          border-bottom: 2px solid #3b82f6 !important;
+        }
+        .calc-settle-td {
+          background-color: rgba(59, 130, 246, 0.02);
+        }
+        .calc-freelancer-row {
+          background-color: rgba(245, 158, 11, 0.02);
+        }
+        /* 悬浮保存条 */
+        .calc-save-banner {
+          position: fixed;
+          bottom: 25px;
+          left: 50%;
+          transform: translateX(-50%);
+          background: rgba(255, 255, 255, 0.95);
+          backdrop-filter: blur(10px);
+          border: 1.5px solid var(--color-primary, #0284c7);
+          border-radius: 12px;
+          padding: 10px 24px;
+          box-shadow: 0 10px 30px rgba(2, 132, 199, 0.2);
+          z-index: 1000;
+          display: flex;
+          align-items: center;
+          gap: 20px;
+          font-size: 0.85rem;
+          font-weight: 600;
+          color: #0f172a;
+          animation: calcSlideUp 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+        @keyframes calcSlideUp {
+          from { bottom: -100px; opacity: 0; }
+          to { bottom: 25px; opacity: 1; }
+        }
+        .calc-totals-tr {
+          background-color: #f8fafc !important;
+          font-weight: bold;
+        }
+        .calc-totals-tr td {
+          border-top: 2px solid #cbd5e1;
+          border-bottom: double 3px #cbd5e1;
+          font-weight: 700;
+        }
+        .pulse-glow-btn {
+          animation: pulseGlow 1.8s infinite ease-in-out;
+        }
+        @keyframes pulseGlow {
+          0% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.4); }
+          70% { box-shadow: 0 0 0 8px rgba(2, 132, 199, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); }
+        }
+      `}</style>
+
       {/* 头部 */}
       <div className="header-bar">
-        <h1 className="page-title">薪酬管理中心 (Salary Administration)</h1>
+        <h1 className="page-title">GPEC 薪酬核算与统计中心</h1>
         <div className="header-actions">
-          <button className="btn btn-secondary" onClick={downloadTemplate}>
-            <Download size={16} />
-            下载薪资模板
-          </button>
-          <button className="btn btn-secondary" onClick={exportToExcel}>
-            <FileSpreadsheet size={16} />
-            导出薪资 Excel
-          </button>
+          {activeSubTab === 'calculator' ? (
+            <button className="btn btn-secondary" onClick={downloadEmptyAdjustTemplate}>
+              <Download size={16} />
+              下载调整表模板
+            </button>
+          ) : (
+            <button className="btn btn-secondary" onClick={downloadTemplate}>
+              <Download size={16} />
+              下载发放模板
+            </button>
+          )}
+          
+          {activeSubTab === 'calculator' ? (
+            <button className="btn btn-secondary" onClick={handleCalculatorExport}>
+              <FileSpreadsheet size={16} />
+              导出算薪工资表
+            </button>
+          ) : (
+            <button className="btn btn-secondary" onClick={exportToExcel}>
+              <FileSpreadsheet size={16} />
+              导出薪资 Excel
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 薪酬全局指标卡 */}
+      {/* 薪酬全局指标卡 (计算视图展示核算明细，台账视图展示累积) */}
       <div className="stats-grid">
         <div className="card stat-card">
           <div>
-            <div className="stat-title">薪资总支出 (累计)</div>
-            <div className="stat-value">{chartsData.totalAmount.toLocaleString()} <span style={{ fontSize: '13px' }}>SAR</span></div>
+            <div className="stat-title">
+              {activeSubTab === 'calculator' ? '当前实发工资总计 (可见)' : '台账支出总计 (累计)'}
+            </div>
+            <div className="stat-value" style={{ color: 'var(--color-primary)' }}>
+              {activeSubTab === 'calculator' ? (
+                `${totals.sumNetPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR`
+              ) : (
+                `${chartsData.totalAmount.toLocaleString()} SAR`
+              )}
+            </div>
           </div>
           <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-primary)' }}>
             <DollarSign size={22} />
@@ -447,18 +1469,34 @@ export default function Salary({
 
         <div className="card stat-card">
           <div>
-            <div className="stat-title">人均月薪资额</div>
-            <div className="stat-value">{Math.round(chartsData.avgSalary).toLocaleString()} <span style={{ fontSize: '13px' }}>SAR</span></div>
+            <div className="stat-title">
+              {activeSubTab === 'calculator' ? '起算正班标准天数' : '人均月平均薪资额'}
+            </div>
+            <div className="stat-value" style={{ color: 'var(--color-success)' }}>
+              {activeSubTab === 'calculator' ? (
+                `${workDays} 天`
+              ) : (
+                `${Math.round(chartsData.avgSalary).toLocaleString()} SAR`
+              )}
+            </div>
           </div>
           <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-success)' }}>
-            <DollarSign size={22} />
+            <RefreshCw size={22} />
           </div>
         </div>
 
         <div className="card stat-card" style={{ gridColumn: 'span 2' }}>
           <div>
-            <div className="stat-title">当前账期总人数 / 明细流水数</div>
-            <div className="stat-value">{salaryList.length} <span style={{ fontSize: '13px' }}>笔交易</span></div>
+            <div className="stat-title">
+              {activeSubTab === 'calculator' ? '当前核算 GPEC 员工数 / Freelancer' : '当前账期总人数 / 明细流水数'}
+            </div>
+            <div className="stat-value" style={{ color: 'var(--color-accent)' }}>
+              {activeSubTab === 'calculator' ? (
+                `${employeeData.filter(e => e.type !== 'Freelancer').length} 人 / ${employeeData.filter(e => e.type === 'Freelancer').length} 自由雇员`
+              ) : (
+                `${salaryList.length} 笔交易明细`
+              )}
+            </div>
           </div>
           <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-accent)' }}>
             <TableProperties size={22} />
@@ -466,7 +1504,7 @@ export default function Salary({
         </div>
       </div>
 
-      {/* 看板与台账 Tab 切换 */}
+      {/* 看板与台账 Tab 切换 (增加 自动薪酬核算 Tab) */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
         <button 
           className={`btn ${activeSubTab === 'charts' ? 'btn-primary' : 'btn-secondary'}`}
@@ -484,12 +1522,598 @@ export default function Salary({
           <TableProperties size={16} />
           薪酬明细台账 ({filteredSalaryList.length})
         </button>
+        <button 
+          className={`btn ${activeSubTab === 'calculator' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveSubTab('calculator')}
+          style={{ padding: '8px 16px', borderRadius: '8px', position: 'relative' }}
+        >
+          <DollarSign size={16} />
+          GPEC 自动薪酬核算
+          {hasDbChanges && <span style={{ position: 'absolute', top: '-4px', right: '-4px', width: '8px', height: '8px', background: 'var(--color-danger, #b91c1c)', borderRadius: '50%' }}></span>}
+        </button>
       </div>
 
-      {activeSubTab === 'charts' ? (
-        /* ==================== 统计看板视图 ==================== */
+      {/* ==========================================
+          Tab 3: GPEC 自动薪酬核算系统视图 (新加模块)
+          ========================================== */}
+      {activeSubTab === 'calculator' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          
+          {/* 三栏式极简控制网格 */}
+          <section className="calc-control-grid">
+            
+            {/* 第一栏：计薪参数与一键结算 */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '110px', padding: '15px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px', width: '100%', gap: '6px' }}>
+                <label htmlFor="workDaysInput" style={{ fontSize: '0.82rem', fontWeight: 700 }}>📅 计薪标准天数：</label>
+                <input 
+                  type="number" 
+                  id="workDaysInput" 
+                  className="form-input" 
+                  value={workDays} 
+                  onChange={(e) => setWorkDays(Number(e.target.value) || 26)}
+                  min="1" 
+                  max="31" 
+                  style={{ width: '60px', padding: '4px 8px', fontSize: '0.82rem', textAlign: 'center' }}
+                  disabled={isHistoricalView}
+                />
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>天</span>
+              </div>
+              
+              <div style={{ display: 'flex', gap: '6px', width: '100%' }}>
+                {isSettleView ? (
+                  <>
+                    <button 
+                      className={`btn btn-primary ${attendanceFileSelected ? 'pulse-glow-btn' : ''}`}
+                      onClick={handleResetCalculation}
+                      style={{ flex: 1.1, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700 }}
+                    >
+                      🔄 放弃结算
+                    </button>
+                    {!isHistoricalView && (
+                      <button 
+                        className="btn btn-block"
+                        onClick={archiveCurrentMonth}
+                        style={{ flex: 1.3, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
+                      >
+                        🔒 归档本月
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button 
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!attendanceFileSelected) {
+                        alert("请先在下方拖拽或点击导入考勤表！");
+                        return;
+                      }
+                      processAttendanceFile(attendanceFileSelected);
+                    }}
+                    disabled={!attendanceFileSelected}
+                    style={{ width: '100%', padding: '6px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+                  >
+                    ⚙️ 开始自动核算工资
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 第二栏：当月考勤表拖拽卡片 */}
+            <div 
+              className="calc-drag-box" 
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isHistoricalView ? null : onAttendanceDrop}
+              onClick={isHistoricalView ? null : () => document.getElementById('calc-att-file').click()}
+            >
+              <span className="upload-icon">📅</span>
+              <p className="drag-text">拖拽或点击导入<b>当月考勤汇总表</b></p>
+              {attendanceFileName && <span className="preview-txt">{attendanceFileName}</span>}
+              <input 
+                id="calc-att-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={onAttendanceFileSelect}
+              />
+            </div>
+
+            {/* 第三栏：补发扣款表拖拽卡片 */}
+            <div 
+              className="calc-drag-box" 
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isHistoricalView ? null : onAdjustDrop}
+              onClick={isHistoricalView ? null : () => document.getElementById('calc-adj-file').click()}
+            >
+              <span className="upload-icon">📤</span>
+              <p className="drag-text">拖拽或点击导入<b>补发/扣除数据表</b></p>
+              {adjustFileName && <span className="preview-txt">{adjustFileName}</span>}
+              <input 
+                id="calc-adj-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={onAdjustFileSelect}
+              />
+            </div>
+          </section>
+
+          {/* 表格筛选与历史存档归档区域 */}
+          <div className="card" style={{ padding: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+                  {isHistoricalView ? '📊 历史只读账单' : '📋 GPEC 外籍人员基本薪酬库'}
+                </h3>
+                
+                {/* 历史账单下拉框 */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>📅 历史账单：</span>
+                  <select 
+                    id="archiveMonthSelect" 
+                    className="form-input" 
+                    value={selectedArchive}
+                    onChange={handleArchiveSwitch}
+                    style={{ width: '150px', height: '30px', padding: '2px 8px', fontSize: '0.78rem' }}
+                  >
+                    <option value="current">当前默认配置库</option>
+                    {archivesList.map(archive => (
+                      <option key={archive} value={archive}>{archive}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>🔍</span>
+                <input 
+                  type="text" 
+                  placeholder="搜索姓名或居留证 (IQAMA)..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="form-input"
+                  style={{ width: '220px', padding: '5px 12px', fontSize: '0.8rem', height: '30px' }}
+                />
+              </div>
+            </div>
+
+            {/* 大表滚动框 */}
+            <div className="calc-table-wrapper" style={{ marginTop: '14px' }}>
+              <table className="calc-table">
+                <thead>
+                  {isSettleView ? (
+                    <tr>
+                      <th style={{ width: '50px' }}>No.</th>
+                      <th>姓名</th>
+                      <th>用工类型</th>
+                      <th>IQAMA</th>
+                      <th>每日正班(h)</th>
+                      <th className="calc-settle-th">基本工资</th>
+                      <th className="calc-settle-th">绩效奖金</th>
+                      <th className="calc-settle-th">住房补贴</th>
+                      <th className="calc-settle-th">伙食补贴</th>
+                      <th className="calc-settle-th">其他补贴</th>
+                      <th className="calc-settle-th">标准总工资</th>
+                      <th className="calc-settle-th">应工时(h)</th>
+                      <th className="calc-settle-th">实工时(h)</th>
+                      <th className="calc-settle-th">加班(h)</th>
+                      <th className="calc-settle-th">补发</th>
+                      <th className="calc-settle-th">奖金</th>
+                      <th className="calc-settle-th">加班费 (SAR)</th>
+                      <th className="calc-settle-th">旷工天数</th>
+                      <th className="calc-settle-th">请假天数</th>
+                      <th className="calc-settle-th">缺勤扣减</th>
+                      <th className="calc-settle-th">实发工资 (SAR)</th>
+                      <th>备注 (Remark)</th>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <th style={{ width: '50px' }}>No.</th>
+                      <th>姓名</th>
+                      <th>人员类型</th>
+                      <th>IQAMA</th>
+                      <th>每日工时(h)</th>
+                      <th>基本工资 (SAR)</th>
+                      <th>绩效奖金 (SAR)</th>
+                      <th>住房补贴 (SAR)</th>
+                      <th>伙食补贴 (SAR)</th>
+                      <th>其他补贴 (SAR)</th>
+                      <th>银行 IBAN 账号</th>
+                      <th>开户银行</th>
+                      <th>备注 (Remark)</th>
+                      <th>操作</th>
+                    </tr>
+                  )}
+                </thead>
+                <tbody>
+                  {filteredCalcEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan="30" style={{ padding: '30px', color: 'var(--text-muted)' }}>暂无匹配的配置员工数据</td>
+                    </tr>
+                  ) : (
+                    filteredCalcEmployees.map((emp, idx) => {
+                      const absoluteIndex = emp.no - 1;
+                      const isFreelancer = emp.type === 'Freelancer';
+                      const rowClass = isFreelancer ? 'calc-freelancer-row' : '';
+                      
+                      if (isSettleView) {
+                        const otClass = emp.ot_payment < 0 ? 'negative-val' : emp.ot_payment > 0 ? 'positive-val' : '';
+                        const netClass = emp.net_pay < 0 ? 'negative-val' : '';
+                        
+                        return (
+                          <tr key={idx} className={rowClass}>
+                            <td>{emp.no}</td>
+                            <td style={{ fontWeight: 600 }}>{emp.name}</td>
+                            <td>
+                              <span className={isFreelancer ? 'badge badge-warning' : 'badge badge-info'} style={{ fontSize: '10px' }}>
+                                {emp.type || 'GPEC'}
+                              </span>
+                            </td>
+                            <td><code>{emp.iqama}</code></td>
+                            <td>{emp.normal_h}</td>
+                            
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.basic}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'basic', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.performance}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'performance', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.housing}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'housing', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.food}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'food', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.other}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'other', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ fontWeight: 700 }}>{emp.total_salary?.toFixed(2)}</td>
+                            
+                            <td className="calc-settle-td">{emp.should_h}</td>
+                            <td className="calc-settle-td">{emp.actual_h}</td>
+                            <td className="calc-settle-td" style={{ fontWeight: 600 }}>{emp.ot_h >= 0 ? `+${emp.ot_h}` : emp.ot_h}</td>
+                            
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.backpay}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'backpay', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.bonus}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'bonus', e.target.value)}
+                              />
+                            </td>
+                            <td className={`calc-settle-td ${otClass}`} style={{ fontWeight: 700 }}>{emp.ot_payment?.toFixed(2)}</td>
+                            
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.absent_days || 0}
+                                step="0.5"
+                                style={{ width: '50px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'absent_days', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.leave_days || 0}
+                                step="0.5"
+                                style={{ width: '50px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'leave_days', e.target.value)}
+                              />
+                            </td>
+                            <td className="calc-settle-td">{emp.abs_deduction?.toFixed(2)}</td>
+                            <td className={`calc-settle-td ${netClass}`} style={{ fontWeight: 700, fontSize: '0.88rem' }}>{emp.net_pay?.toFixed(2)}</td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.remark || ''}
+                                style={{ width: '130px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleSettleCellChange(absoluteIndex, 'remark', e.target.value)}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      } else {
+                        return (
+                          <tr key={idx} className={rowClass}>
+                            <td>{emp.no}</td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.name || ''}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'name', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <select 
+                                className="calc-table-input" 
+                                value={emp.type || ''}
+                                style={{ width: '90px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'type', e.target.value)}
+                              >
+                                <option value="">GPEC</option>
+                                <option value="Freelancer">Freelancer</option>
+                              </select>
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input"
+                                value={emp.iqama || ''}
+                                style={{ width: '100px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'iqama', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.normal_h || 10}
+                                min="6" max="12"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'normal_h', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.basic}
+                                step="100"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'basic', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.performance}
+                                step="50"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'performance', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.housing}
+                                step="50"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'housing', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.food}
+                                step="50"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'food', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                className="calc-table-input"
+                                value={emp.other}
+                                step="50"
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'other', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.iban || ''}
+                                style={{ width: '150px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'iban', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.bank_name || ''}
+                                style={{ width: '90px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'bank_name', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="text" 
+                                className="calc-table-input calc-table-input-left"
+                                value={emp.remark || ''}
+                                style={{ width: '130px' }}
+                                disabled={isHistoricalView}
+                                onChange={(e) => handleDbCellChange(absoluteIndex, 'remark', e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <button 
+                                className="btn btn-secondary btn-sm"
+                                style={{ color: 'var(--color-danger, #ef4444)', border: 'none', background: 'none' }}
+                                disabled={isHistoricalView}
+                                onClick={() => handleDeleteEmployee(absoluteIndex)}
+                              >
+                                🗑️ 离职
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+                    })
+                  )}
+                  
+                  {/* 合计行 (跨行) */}
+                  {filteredCalcEmployees.length > 0 && (
+                    <tr className="calc-totals-tr">
+                      {isSettleView ? (
+                        <>
+                          <td>-</td>
+                          <td style={{ textAlign: 'left' }}><strong>合计 (Totals)</strong></td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>{totals.sumBasic.toFixed(2)}</td>
+                          <td>{totals.sumPerf.toFixed(2)}</td>
+                          <td>{totals.sumHousing.toFixed(2)}</td>
+                          <td>{totals.sumFood.toFixed(2)}</td>
+                          <td>{totals.sumOther.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700 }}>{totals.sumTotalSal.toFixed(2)}</td>
+                          <td>{totals.sumShouldH}</td>
+                          <td>{totals.sumActualH}</td>
+                          <td style={{ fontWeight: 700 }}>{totals.sumOtH >= 0 ? `+${totals.sumOtH}` : totals.sumOtH}</td>
+                          <td>{totals.sumBackpay.toFixed(2)}</td>
+                          <td>{totals.sumBonus.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700 }} className={totals.sumOtPay < 0 ? 'negative-val' : ''}>{totals.sumOtPay.toFixed(2)}</td>
+                          <td>{totals.sumAbsent.toFixed(1)}</td>
+                          <td>{totals.sumLeave.toFixed(1)}</td>
+                          <td>{totals.sumAbsDeduct.toFixed(2)}</td>
+                          <td style={{ fontWeight: 700, fontSize: '0.88rem' }} className={totals.sumNetPay < 0 ? 'negative-val' : ''}>{totals.sumNetPay.toFixed(2)}</td>
+                          <td>-</td>
+                        </>
+                      ) : (
+                        <>
+                          <td>-</td>
+                          <td style={{ textAlign: 'left' }}><strong>合计 (Totals)</strong></td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>{totals.sumBasic.toFixed(2)}</td>
+                          <td>{totals.sumPerf.toFixed(2)}</td>
+                          <td>{totals.sumHousing.toFixed(2)}</td>
+                          <td>{totals.sumFood.toFixed(2)}</td>
+                          <td>{totals.sumOther.toFixed(2)}</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                          <td>-</td>
+                        </>
+                      )}
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 大表底部操作 */}
+            {!isHistoricalView && !isSettleView && (
+              <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
+                <button 
+                  className="btn btn-secondary"
+                  onClick={handleAddNewEmployee}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem' }}
+                >
+                  <Plus size={14} />
+                  ➕ 新增员工行
+                </button>
+                
+                <label 
+                  className="btn btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem', borderStyle: 'dashed', cursor: 'pointer', margin: 0 }}
+                >
+                  {/* FolderSync icon removed to ensure stable Vercel execution */}
+                  📁 批量覆盖导入默认薪资表
+                  <input 
+                    type="file" 
+                    accept=".xlsx,.xls" 
+                    onChange={handleDefaultDbUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* 实时修改悬浮提示保存条 */}
+          {!isHistoricalView && hasDbChanges && (
+            <div className="calc-save-banner">
+              <span>⚠️ 人员工资配置数据库有未同步改动（基本薪资/补贴/新增/离职）</span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button 
+                  className="btn btn-primary"
+                  onClick={saveDatabaseToLocal}
+                  style={{ padding: '4px 10px', fontSize: '0.75rem', fontWeight: 700 }}
+                >
+                  💾 保存同步
+                </button>
+                <button 
+                  className="btn btn-secondary"
+                  onClick={discardDatabaseChanges}
+                  style={{ padding: '4px 10px', fontSize: '0.75rem', fontWeight: 500 }}
+                >
+                  放弃修改
+                </button>
+              </div>
+            </div>
+          )}
+
+        </div>
+      )}
+
+      {/* ==========================================
+          Tab 1: 统计看板视图 (保持原系统逻辑)
+          ========================================== */}
+      {activeSubTab === 'charts' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {/* 上半部：按月份趋势 & 公司汇总 */}
           <div className="dashboard-grid">
             <div className="card">
               <h3 style={{ marginBottom: '16px' }}>按月份支出趋势</h3>
@@ -499,12 +2123,12 @@ export default function Salary({
                 <div className="chart-container">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={chartsData.monthTrendData}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="month" stroke="var(--text-muted)" fontSize={11} />
-                      <YAxis stroke="var(--text-muted)" fontSize={11} />
-                      <Tooltip formatter={(value) => [`${value.toLocaleString()} SAR`, '支出总额']} />
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" />
+                      <YAxis />
+                      <Tooltip formatter={(value) => [`${value} SAR`, '支出金额']} />
                       <Legend />
-                      <Line type="monotone" dataKey="总支出" stroke="var(--color-primary)" strokeWidth={3} activeDot={{ r: 8 }} />
+                      <Line type="monotone" dataKey="支出" stroke="#0284c7" strokeWidth={2} activeDot={{ r: 8 }} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -512,9 +2136,51 @@ export default function Salary({
             </div>
 
             <div className="card">
-              <h3 style={{ marginBottom: '16px' }}>按发放类型占比</h3>
+              <h3 style={{ marginBottom: '16px' }}>所属公司薪资支出分布</h3>
+              {chartsData.companyData.length === 0 ? (
+                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无薪资数据，无法绘制柱状图</div>
+              ) : (
+                <div className="chart-container">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartsData.companyData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" />
+                      <YAxis />
+                      <Tooltip formatter={(value) => [`${value} SAR`, '薪资支出']} />
+                      <Legend />
+                      <Bar dataKey="薪资支出" fill="#0284c7" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="dashboard-grid">
+            <div className="card">
+              <h3 style={{ marginBottom: '16px' }}>所属部门薪资支出分布</h3>
+              {chartsData.deptData.length === 0 ? (
+                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无薪资数据</div>
+              ) : (
+                <div className="chart-container">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartsData.deptData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" />
+                      <YAxis />
+                      <Tooltip formatter={(value) => [`${value} SAR`, '薪资支出']} />
+                      <Legend />
+                      <Bar dataKey="薪资支出" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h3 style={{ marginBottom: '16px' }}>用工类型支出占比</h3>
               {chartsData.typeData.length === 0 ? (
-                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无数据</div>
+                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无薪资数据</div>
               ) : (
                 <div className="chart-container">
                   <ResponsiveContainer width="100%" height="100%">
@@ -524,126 +2190,79 @@ export default function Salary({
                         cx="50%"
                         cy="50%"
                         labelLine={false}
-                        outerRadius={90}
+                        label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                        outerRadius={80}
                         fill="#8884d8"
                         dataKey="value"
-                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                       >
                         {chartsData.typeData.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(value) => [`${value.toLocaleString()} SAR`, '发放金额']} />
+                      <Tooltip formatter={(value) => [`${value} SAR`, '支出总额']} />
+                      <Legend />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
               )}
             </div>
           </div>
-
-          {/* 下半部：按部门汇总 & 按公司汇总 */}
-          <div className="dashboard-grid">
-            <div className="card">
-              <h3 style={{ marginBottom: '16px' }}>按部门薪资汇总</h3>
-              {chartsData.deptData.length === 0 ? (
-                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无数据</div>
-              ) : (
-                <div className="chart-container">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartsData.deptData}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={10} />
-                      <YAxis stroke="var(--text-muted)" fontSize={11} />
-                      <Tooltip formatter={(value) => [`${value.toLocaleString()} SAR`, '薪资总额']} />
-                      <Bar dataKey="薪资支出" fill="var(--color-primary)">
-                        {chartsData.deptData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-
-            <div className="card">
-              <h3 style={{ marginBottom: '16px' }}>按公司薪资汇总</h3>
-              {chartsData.companyData.length === 0 ? (
-                <div className="chart-container" style={{ color: 'var(--text-muted)' }}>暂无数据</div>
-              ) : (
-                <div className="chart-container">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartsData.companyData} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                      <XAxis type="number" stroke="var(--text-muted)" fontSize={11} />
-                      <YAxis dataKey="name" type="category" stroke="var(--text-muted)" fontSize={10} width={90} />
-                      <Tooltip formatter={(value) => [`${value.toLocaleString()} SAR`, '薪资总额']} />
-                      <Bar dataKey="薪资支出" fill="var(--color-accent)">
-                        {chartsData.companyData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[(index + 3) % COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
-      ) : (
-        /* ==================== 明细台账表格 ==================== */
-        <div className="dashboard-grid">
-          {/* 左侧：表格清单 */}
-          <div className="card">
-            <h3 style={{ marginBottom: '16px' }}>账目流水台账</h3>
-            
-            {/* 表格工具栏 */}
-            <div className="toolbar" style={{ marginBottom: '16px' }}>
-              <div className="toolbar-left">
-                <input
-                  type="text"
-                  placeholder="搜索姓名、IQAMA、部门..."
-                  className="search-input"
-                  style={{ padding: '8px 12px', minWidth: '180px' }}
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                />
+      )}
 
+      {/* ==========================================
+          Tab 2: 薪酬明细台账视图 (保持原系统逻辑)
+          ========================================== */}
+      {activeSubTab === 'table' && (
+        <div className="grid-2-1">
+          {/* 左侧明细大表 */}
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', gap: '10px' }}>
                 <select 
-                  className="filter-select" 
-                  value={filterMonth} 
+                  className="filter-select"
+                  value={filterMonth}
                   onChange={e => setFilterMonth(e.target.value)}
                 >
-                  <option value="All">所有月份</option>
+                  <option value="All">所有账期月份</option>
                   {months.filter(m => m !== 'All').map(m => (
-                    <option key={m} value={m}>{m}</option>
+                    <option key={m} value={m}>{m} 月份</option>
                   ))}
                 </select>
 
                 <select 
-                  className="filter-select" 
-                  value={filterPayType} 
+                  className="filter-select"
+                  value={filterPayType}
                   onChange={e => setFilterPayType(e.target.value)}
                 >
-                  <option value="All">所有发放类型</option>
+                  <option value="All">所有用工类型</option>
                   {PAYMENT_TYPES.map(t => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
               </div>
+
+              <input 
+                type="text" 
+                placeholder="搜索姓名、部门、公司或居留证..." 
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="form-input"
+                style={{ width: '220px', padding: '5px 12px', fontSize: '0.82rem', height: '36px' }}
+              />
             </div>
 
-            <div className="table-container" style={{ margin: '0' }}>
-              <table className="data-table">
+            <div className="table-container">
+              <table className="table">
                 <thead>
                   <tr>
                     <th>姓名</th>
-                    <th>IQAMA</th>
+                    <th>居留证 (IQAMA)</th>
                     <th>公司</th>
                     <th>部门</th>
-                    <th>周期月份</th>
-                    <th style={{ textAlign: 'right' }}>薪资金额 (SAR)</th>
-                    <th>类型</th>
+                    <th>工资账期</th>
+                    <th style={{ textAlign: 'right' }}>发放金额</th>
+                    <th>发放类型</th>
                     <th style={{ textAlign: 'center' }}>操作</th>
                   </tr>
                 </thead>
@@ -700,7 +2319,6 @@ export default function Salary({
 
           {/* 右侧：单条录入与 Excel 拖拽导入 */}
           <div>
-            {/* Excel 批量导入 */}
             <div className="card" style={{ marginBottom: '24px' }}>
               <h3 style={{ marginBottom: '16px' }}>Excel 批量导入薪酬</h3>
               
@@ -735,7 +2353,6 @@ export default function Salary({
               </div>
             </div>
 
-            {/* 手动新增一笔记录 */}
             <div className="card">
               <h3 style={{ marginBottom: '16px' }}>手动录入薪资</h3>
               
@@ -822,3 +2439,35 @@ export default function Salary({
     </div>
   );
 }
+
+// 鲁棒的提取单元格纯文本值的辅助函数
+const getCellValueAsString = (cell) => {
+  const val = cell.value;
+  if (val === null || val === undefined) return '';
+
+  if (typeof val === 'object') {
+    if (val instanceof Date) {
+      return val.toISOString().split('T')[0];
+    }
+    if (val.richText !== undefined) {
+      return val.richText.map(t => t.text || '').join('');
+    }
+    if (val.text !== undefined) {
+      if (val.text && typeof val.text === 'object' && val.text.richText) {
+        return val.text.richText.map(t => t.text || '').join('');
+      }
+      return String(val.text);
+    }
+    if (val.result !== undefined) {
+      if (val.result instanceof Date) {
+        return val.result.toISOString().split('T')[0];
+      }
+      if (typeof val.result === 'object') {
+        return getCellValueAsString({ value: val.result });
+      }
+      return String(val.result);
+    }
+    return '';
+  }
+  return String(val).trim();
+};
