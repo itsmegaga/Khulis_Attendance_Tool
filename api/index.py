@@ -869,7 +869,7 @@ def merge_attendance_files():
         data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
         yes_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
         no_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color rose')
-        warn_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color light_orange')
+        warn_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color ice_blue')
         
         sheet2.col(0).width = 4000
         sheet2.col(1).width = 4000
