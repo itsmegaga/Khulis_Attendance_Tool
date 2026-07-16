@@ -120,6 +120,19 @@ export default function Salary({
   });
   const [selectedArchive, setSelectedArchive] = useState('current');
 
+  // 全天候监听：强制外籍员工英文名字在录入、读取、导入时自动规范为大写字母
+  useEffect(() => {
+    if (!Array.isArray(employeeData)) return;
+    const hasLowercase = employeeData.some(emp => emp.name && /[a-z]/.test(emp.name));
+    if (hasLowercase) {
+      const capitalized = employeeData.map(emp => ({
+        ...emp,
+        name: emp.name ? emp.name.toUpperCase() : ''
+      }));
+      setEmployeeData(capitalized);
+    }
+  }, [employeeData]);
+
   // 判断前端是否有未保存的改动
   const hasDbChanges = useMemo(() => {
     return JSON.stringify(employeeData) !== JSON.stringify(originalDbData);
@@ -256,7 +269,7 @@ export default function Salary({
     const emp = { ...updated[index] };
     
     if (field === 'type' || field === 'name' || field === 'iqama' || field === 'position' || field === 'iban' || field === 'bank_name' || field === 'remark') {
-      emp[field] = value;
+      emp[field] = field === 'name' && value ? value.toUpperCase() : value;
     } else {
       emp[field] = Number(value) || 0;
     }
@@ -1853,6 +1866,16 @@ export default function Salary({
                                 disabled={isHistoricalView}
                                 onChange={(e) => handleSettleCellChange(absoluteIndex, 'remark', e.target.value)}
                               />
+                            </td>
+                            <td>
+                              <button 
+                                className="btn btn-secondary btn-sm"
+                                style={{ color: 'var(--color-danger, #ef4444)', border: 'none', background: 'none' }}
+                                disabled={isHistoricalView}
+                                onClick={() => handleDeleteEmployee(absoluteIndex)}
+                              >
+                                🗑️ 离职
+                              </button>
                             </td>
                           </tr>
                         );
