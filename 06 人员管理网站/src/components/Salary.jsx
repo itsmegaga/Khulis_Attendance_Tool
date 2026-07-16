@@ -699,6 +699,20 @@ export default function Salary({
     }
   };
 
+  // 临时备注本地缓存状态与保存函数 (防止输入卡顿)
+  const [tempRemarks, setTempRemarks] = useState({});
+  
+  const handleRemarkBlur = (iqama, cycle, val) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号以修改备注！', 'warning');
+      onRequireLogin();
+      return;
+    }
+    if (typeof onSaveSalary === 'function') {
+      onSaveSalary([{ iqama, cycle, remark: val }]);
+    }
+  };
+
   // ==========================================
   // 月度结账归档锁定与切换 (纯前端模拟)
   // ==========================================
@@ -3264,61 +3278,78 @@ export default function Salary({
               <table className="table">
                 <thead>
                   <tr>
+                    <th>序号</th>
                     <th>姓名</th>
                     <th>居留证 (IQAMA)</th>
+                    <th>工种</th>
                     <th>公司</th>
-                    <th>部门</th>
                     <th>工资账期</th>
-                    <th style={{ textAlign: 'right' }}>发放金额</th>
-                    <th>发放类型</th>
+                    <th style={{ textAlign: 'right' }}>发放金额 (SAR)</th>
+                    <th style={{ minWidth: '160px' }}>备注</th>
                     <th style={{ textAlign: 'center' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredSalaryList.length === 0 ? (
                     <tr>
-                      <td colSpan="8" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                      <td colSpan="9" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                         暂无账目明细记录
                       </td>
                     </tr>
                   ) : (
-                    filteredSalaryList.map((item, idx) => (
-                      <tr key={idx}>
-                        <td style={{ fontWeight: '500' }}>{item.name}</td>
-                        <td>{item.iqama}</td>
-                        <td>{item.company}</td>
-                        <td>{item.department}</td>
-                        <td>
-                          {item.month}<br />
-                          <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{item.cycle}</span>
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--color-primary)' }}>
-                          {item.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </td>
-                        <td>
-                          <span className="badge badge-info">{item.paymentType}</span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            style={{ color: 'var(--color-danger)', border: 'none', background: 'none' }}
-                            onClick={() => {
-                              if (!isLoggedIn) {
-                                addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
-                                onRequireLogin();
-                                return;
-                              }
-                              if (window.confirm('确认删除这条工资发放流水吗？')) {
-                                onDeleteSalary(item.iqama, item.cycle);
-                                addToast('薪资账单已移出', 'success');
-                              }
-                            }}
-                          >
-                            删除
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                    filteredSalaryList.map((item, idx) => {
+                      const remarkKey = `${item.iqama}_${item.cycle}`;
+                      
+                      return (
+                        <tr key={idx}>
+                          <td>{idx + 1}</td>
+                          <td style={{ fontWeight: '600' }}>{item.name}</td>
+                          <td><code>{item.iqama}</code></td>
+                          <td>
+                            <span className="badge badge-info" style={{ fontSize: '10px' }}>{item.position || '未知工种'}</span>
+                          </td>
+                          <td>{item.company}</td>
+                          <td>
+                            {item.month}<br />
+                            <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{item.cycle}</span>
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--color-primary)' }}>
+                            {item.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td>
+                            <input 
+                              type="text" 
+                              placeholder="点击输入备注并保存..." 
+                              className="calc-table-input calc-table-input-left"
+                              style={{ width: '100%', fontSize: '0.8rem', padding: '4px 8px', border: '1px solid transparent', borderRadius: '4px' }}
+                              value={tempRemarks[remarkKey] !== undefined ? tempRemarks[remarkKey] : (item.remark || '')}
+                              onChange={(e) => setTempRemarks({ ...tempRemarks, [remarkKey]: e.target.value })}
+                              onBlur={(e) => handleRemarkBlur(item.iqama, item.cycle, e.target.value)}
+                              title="点击编辑修改，鼠标离开输入框时将自动同步保存数据库"
+                            />
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              style={{ color: 'var(--color-danger)', border: 'none', background: 'none' }}
+                              onClick={() => {
+                                if (!isLoggedIn) {
+                                  addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+                                  onRequireLogin();
+                                  return;
+                                }
+                                if (window.confirm('确认删除这条工资发放流水吗？')) {
+                                  onDeleteSalary(item.iqama, item.cycle);
+                                  addToast('薪资账单已移出', 'success');
+                                }
+                              }}
+                            >
+                              删除
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
