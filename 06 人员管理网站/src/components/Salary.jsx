@@ -3238,8 +3238,8 @@ export default function Salary({
       {activeSubTab === 'table' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* 通栏明细大表 */}
-          <div className="card" style={{ width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+          <div className="card" style={{ width: '100%', padding: '0px', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '20px 20px 0 20px', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <select 
                   className="filter-select"
@@ -3274,8 +3274,8 @@ export default function Salary({
               />
             </div>
 
-            <div className="table-container">
-              <table className="table">
+            <div className="table-container" style={{ margin: '0', borderRadius: '0', border: 'none' }}>
+              <table className="data-table table-striped">
                 <thead>
                   <tr>
                     <th style={{ width: '60px', textAlign: 'center' }}>序号</th>
@@ -3285,7 +3285,7 @@ export default function Salary({
                     <th style={{ width: '160px', whiteSpace: 'nowrap' }}>公司</th>
                     <th style={{ width: '130px', whiteSpace: 'nowrap' }}>工资账期</th>
                     <th style={{ width: '150px', textAlign: 'right', whiteSpace: 'nowrap' }}>发放金额 (SAR)</th>
-                    <th style={{ minWidth: '220px' }}>备注 (在线编辑)</th>
+                    <th style={{ minWidth: '220px' }}>备注</th>
                     <th style={{ width: '80px', textAlign: 'center', whiteSpace: 'nowrap' }}>操作</th>
                   </tr>
                 </thead>
@@ -3319,20 +3319,26 @@ export default function Salary({
                           <td>
                             <input 
                               type="text" 
-                              placeholder="✍️ 点击编辑备注..." 
+                              placeholder="" 
                               className="calc-table-input"
                               style={{ 
                                 width: '100%', 
-                                fontSize: '0.8rem', 
+                                fontSize: '0.82rem', 
                                 padding: '6px 10px', 
-                                border: '1px solid var(--border-color, #e2e8f0)', 
-                                borderRadius: '6px',
-                                backgroundColor: '#f8fafc'
+                                border: '1px solid transparent', 
+                                borderRadius: '4px',
+                                backgroundColor: 'transparent',
+                                outline: 'none',
+                                transition: 'all 0.15s ease'
                               }}
                               value={tempRemarks[remarkKey] !== undefined ? tempRemarks[remarkKey] : (item.remark || '')}
                               onChange={(e) => setTempRemarks({ ...tempRemarks, [remarkKey]: e.target.value })}
-                              onBlur={(e) => handleRemarkBlur(item.iqama, item.cycle, e.target.value)}
-                              title="点击编辑修改，鼠标离开输入框时将自动同步保存数据库"
+                              onFocus={(e) => e.target.style.border = '1px solid var(--border-color, #e2e8f0)'}
+                              onBlur={(e) => {
+                                e.target.style.border = '1px solid transparent';
+                                handleRemarkBlur(item.iqama, item.cycle, e.target.value);
+                              }}
+                              title="点击编辑，输入文字后鼠标移开将自动保存"
                             />
                           </td>
                           <td style={{ textAlign: 'center' }}>
