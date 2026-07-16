@@ -270,6 +270,19 @@ export default function Salary({
     return ['All', ...new Set(list)].sort().reverse();
   }, [salaryList]);
 
+  // 动态合并 GPEC 原有类型与已存分包商支付类型
+  const allPaymentTypes = useMemo(() => {
+    const list = [...PAYMENT_TYPES];
+    if (Array.isArray(salaryList)) {
+      salaryList.forEach(item => {
+        if (item.paymentType && !list.includes(item.paymentType)) {
+          list.push(item.paymentType);
+        }
+      });
+    }
+    return list;
+  }, [salaryList]);
+
   const dbPersonMap = useMemo(() => {
     const map = new Map();
     personnelList.forEach(p => {
@@ -281,12 +294,13 @@ export default function Salary({
   const enrichedSalaryList = useMemo(() => {
     return salaryList.map(s => {
       const person = dbPersonMap.get(s.iqama);
+      const isSubcontractor = !PAYMENT_TYPES.includes(s.paymentType);
       return {
         ...s,
         name: s.name || (person ? person.name : '未知人员'),
-        company: person ? person.company : '未知公司',
-        department: person ? person.department : '未知部门',
-        position: person ? person.position : '未知职位'
+        company: person ? person.company : (isSubcontractor ? '劳务分包商' : '未知公司'),
+        department: person ? person.department : (isSubcontractor ? s.paymentType : '未知部门'),
+        position: person ? person.position : (isSubcontractor ? '劳务分包' : '未知职位')
       };
     });
   }, [salaryList, dbPersonMap]);
@@ -709,10 +723,27 @@ export default function Salary({
     setArchivesList(newList);
     setSelectedArchive(monthName.trim());
     
+    // 联动保存到总台账中 (排除 Freelancer)
+    const salaryEntries = employeeData
+      .filter(emp => emp.type !== 'Freelancer')
+      .map(emp => ({
+        iqama: String(emp.iqama || '').trim(),
+        name: emp.name || '',
+        month: monthName.trim(),
+        cycle: calculateCycle(monthName.trim()),
+        amount: Number(emp.net_pay) || 0,
+        paymentType: emp.type || 'Company IQAMA',
+        currency: 'SAR',
+        remark: emp.remark || ''
+      }));
+    if (typeof onSaveSalary === 'function') {
+      onSaveSalary(salaryEntries);
+    }
+
     // 转为历史只读模式
     setIsHistoricalView(true);
     setIsSettleView(true);
-    addToast(`🔒 薪资账单已成功锁定存档并归档为 【${monthName.trim()}】！`, 'success');
+    addToast(`🔒 薪资账单已成功锁定存档并归档为 【${monthName.trim()}】，并已无缝联动同步至薪酬明细总台账！`, 'success');
   };
 
   const handleArchiveSwitch = (e) => {
@@ -1127,7 +1158,23 @@ export default function Salary({
       const newList = Object.keys(archives).sort().reverse();
       setSubArchivesList(newList);
       setSelectedSubArchive('current');
-      addToast(`💾 成功将本次 【${archiveTitle}】 算薪存档固定至系统中！`, 'success');
+
+      // 联动保存到总台账中
+      const salaryEntries = subCalcEmployees.map(emp => ({
+        iqama: String(emp.iqama || '').trim(),
+        name: emp.name || '',
+        month: subSettleMonth,
+        cycle: `分包商(${selectedSub})`,
+        amount: Number(emp.amount) || 0,
+        paymentType: selectedSub,
+        currency: 'SAR',
+        remark: emp.remark || `分包商工时核算(${emp.position}): ${emp.totalHours} hrs * ${emp.rate} SAR/hr`
+      }));
+      if (typeof onSaveSalary === 'function') {
+        onSaveSalary(salaryEntries);
+      }
+
+      addToast(`💾 成功将本次 【${archiveTitle}】 算薪存档固定至系统中，并已无缝联动同步至薪酬明细总台账！`, 'success');
     } catch (err) {
       alert("保存存档失败: " + err.message);
     }
@@ -3196,8 +3243,8 @@ export default function Salary({
                   value={filterPayType}
                   onChange={e => setFilterPayType(e.target.value)}
                 >
-                  <option value="All">所有用工类型</option>
-                  {PAYMENT_TYPES.map(t => (
+                  <option value="All">所有用工类型/分包商</option>
+                  {allPaymentTypes.map(t => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
