@@ -2467,20 +2467,20 @@ export default function Salary({
           {hasDbChanges && <span style={{ position: 'absolute', top: '-4px', right: '-4px', width: '8px', height: '8px', background: 'var(--color-danger, #b91c1c)', borderRadius: '50%' }}></span>}
         </button>
         <button 
-          className={`btn ${activeSubTab === 'subcontractor' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveSubTab('subcontractor')}
-          style={{ padding: '8px 16px', borderRadius: '8px' }}
-        >
-          <FileSpreadsheet size={16} />
-          劳务分包商自动核算
-        </button>
-        <button 
           className={`btn ${activeSubTab === 'freelancer' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveSubTab('freelancer')}
           style={{ padding: '8px 16px', borderRadius: '8px' }}
         >
           <Plus size={16} />
           Freelancer 自动核算
+        </button>
+        <button 
+          className={`btn ${activeSubTab === 'subcontractor' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveSubTab('subcontractor')}
+          style={{ padding: '8px 16px', borderRadius: '8px' }}
+        >
+          <FileSpreadsheet size={16} />
+          劳务分包商自动核算
         </button>
       </div>
 
@@ -3761,128 +3761,108 @@ export default function Salary({
           Tab 5: Freelancer 自动薪酬核算系统视图 (高维镜像新加模块)
           ========================================== */}
       {activeSubTab === 'freelancer' && (
-        <div style={{ marginTop: '20px' }}>
-          {/* 上方参数配置大盘 */}
-          <div className="stats-grid" style={{ marginBottom: '20px' }}>
-            <div className="card stat-card">
-              <div>
-                <div className="stat-title">当前 Freelancer 实发工资总计</div>
-                <div className="stat-value" style={{ color: 'var(--color-primary)' }}>
-                  {freeTotals.sumNetPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SAR
-                </div>
-              </div>
-              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-primary)' }}>
-                <DollarSign size={22} />
-              </div>
-            </div>
-
-            <div className="card stat-card">
-              <div>
-                <div className="stat-title">起算正班标准天数</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
-                  <input 
-                    type="number" 
-                    className="form-input" 
-                    style={{ width: '80px', padding: '4px 10px', height: '32px', fontSize: '0.9rem', fontWeight: 600 }}
-                    value={freeWorkDays}
-                    onChange={(e) => setFreeWorkDays(Number(e.target.value) || 26)}
-                    disabled={isFreeHistoricalView}
-                  />
-                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>天</span>
-                </div>
-              </div>
-              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-success)' }}>
-                <RefreshCw size={22} />
-              </div>
-            </div>
-
-            <div className="card stat-card">
-              <div>
-                <div className="stat-title">核算 Freelancer 员工数</div>
-                <div className="stat-value" style={{ color: 'var(--color-warning, #f59e0b)' }}>
-                  {filteredFreeEmployees.length} 人
-                </div>
-              </div>
-              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-warning, #f59e0b)' }}>
-                <TableProperties size={22} />
-              </div>
-            </div>
-          </div>
-
-          {/* 拖拽考勤与补发扣除 */}
-          {!isFreeHistoricalView && (
-            <div className="grid-2-1" style={{ gap: '20px', marginBottom: '20px' }}>
-              <div 
-                className="card"
-                style={{
-                  padding: '20px 24px',
-                  border: '2px dashed var(--border-color)',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  backgroundColor: 'rgba(250, 250, 250, 0.4)',
-                  position: 'relative'
-                }}
-                onDragOver={onFreeAttendanceDragOver}
-                onDrop={onFreeAttendanceDrop}
-              >
-                <Upload size={28} style={{ color: 'var(--color-primary)', marginBottom: '8px' }} />
-                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>
-                  {freeAttendanceFileName ? `📂 已加载考勤表: ${freeAttendanceFileName}` : `1. 拖入本月 Freelancer 考勤表 Excel`}
-                </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  或点击选择文件 (解析工时及计算加班)
-                </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          
+          {/* 三栏式极简控制网格 */}
+          <section className="calc-control-grid">
+            
+            {/* 第一栏：计薪参数与一键结算 */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '110px', padding: '15px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px', width: '100%', gap: '6px' }}>
+                <label htmlFor="freeWorkDaysInput" style={{ fontSize: '0.82rem', fontWeight: 700 }}>📅 计薪标准天数：</label>
                 <input 
-                  type="file"
-                  accept=".xlsx,.xls"
-                  onChange={handleFreeAttendanceFileSelect}
-                  style={{ display: 'none' }}
-                  id="free-att-upload"
+                  type="number" 
+                  id="freeWorkDaysInput" 
+                  className="form-input" 
+                  value={freeWorkDays} 
+                  onChange={(e) => setFreeWorkDays(Number(e.target.value) || 26)}
+                  min="1" 
+                  max="31" 
+                  style={{ width: '60px', padding: '4px 8px', fontSize: '0.82rem', textAlign: 'center' }}
+                  disabled={isFreeHistoricalView}
                 />
-                <label htmlFor="free-att-upload" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, cursor: 'pointer' }}></label>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>天</span>
               </div>
-
-              <div 
-                className="card"
-                style={{
-                  padding: '20px 24px',
-                  border: '2px dashed var(--border-color)',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  backgroundColor: 'rgba(250, 250, 250, 0.4)',
-                  position: 'relative'
-                }}
-                onDragOver={onFreeAdjustDrop} // 对齐 drag over 兜底
-                onDrop={onFreeAdjustDrop}
-              >
-                <Upload size={28} style={{ color: 'var(--color-success)', marginBottom: '8px' }} />
-                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>
-                  {freeAdjustFileName ? `📂 已加载调整表: ${freeAdjustFileName}` : `2. 拖入本月额外扣发/补发表 Excel`}
-                </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  或点击选择文件 (导入正负扣除额及备注)
-                </div>
-                <input 
-                  type="file"
-                  accept=".xlsx,.xls"
-                  onChange={handleFreeAdjustFileSelect}
-                  style={{ display: 'none' }}
-                  id="free-adj-upload"
-                />
-                <label htmlFor="free-adj-upload" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, cursor: 'pointer' }}></label>
+              
+              <div style={{ display: 'flex', gap: '6px', width: '100%' }}>
+                {isFreeSettleView ? (
+                  <>
+                    <button 
+                      className={`btn btn-primary ${freeAttendanceFileSelected ? 'pulse-glow-btn' : ''}`}
+                      onClick={handleResetFreeCalculation}
+                      style={{ flex: 1.1, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700 }}
+                    >
+                      🔄 放弃结算
+                    </button>
+                    {!isFreeHistoricalView && (
+                      <button 
+                        className="btn btn-block"
+                        onClick={archiveFreeCurrentMonth}
+                        style={{ flex: 1.3, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
+                      >
+                        🔒 归档本月
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button 
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!freeAttendanceFileSelected) {
+                        alert("请先在下方拖拽或点击导入考勤表！");
+                        return;
+                      }
+                      processFreeAttendanceFile(freeAttendanceFileSelected);
+                    }}
+                    disabled={!freeAttendanceFileSelected}
+                    style={{ width: '100%', padding: '6px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+                  >
+                    ⚙️ 开始自动核算工资
+                  </button>
+                )}
               </div>
             </div>
-          )}
+
+            {/* 第二栏：当月考勤表拖拽卡片 */}
+            <div 
+              className="calc-drag-box" 
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isFreeHistoricalView ? null : onFreeAttendanceDrop}
+              onClick={isFreeHistoricalView ? null : () => document.getElementById('calc-free-att-file').click()}
+            >
+              <span className="upload-icon">📅</span>
+              <p className="drag-text">拖拽或点击导入<b>Freelancer考勤表</b></p>
+              {freeAttendanceFileName && <span className="preview-txt">{freeAttendanceFileName}</span>}
+              <input 
+                id="calc-free-att-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={handleFreeAttendanceFileSelect}
+              />
+            </div>
+
+            {/* 第三栏：补发扣款表拖拽卡片 */}
+            <div 
+              className="calc-drag-box" 
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isFreeHistoricalView ? null : onFreeAdjustDrop}
+              onClick={isFreeHistoricalView ? null : () => document.getElementById('calc-free-adj-file').click()}
+            >
+              <span className="upload-icon">📤</span>
+              <p className="drag-text">拖拽或点击导入<b>补发/扣除数据表</b></p>
+              {freeAdjustFileName && <span className="preview-txt">{freeAdjustFileName}</span>}
+              <input 
+                id="calc-free-adj-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={handleFreeAdjustFileSelect}
+              />
+            </div>
+          </section>
 
           {/* 核算工作台数据大表 */}
           <div className="card" style={{ padding: '24px' }}>
