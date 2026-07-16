@@ -34,6 +34,9 @@ export default function App() {
     return sessionStorage.getItem('admin_logged') === 'true';
   });
 
+  // 控制内置登录 Modal 显示/隐藏的状态
+  const [showLoginModal, setShowLoginModal] = useState(false);
+
   // 2. 当前功能 Tab 页
   const [activeTab, setActiveTab] = useState('personnel');
 
