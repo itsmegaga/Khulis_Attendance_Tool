@@ -146,6 +146,7 @@ export default function App() {
   const handleLogin = () => {
     setIsLoggedIn(true);
     sessionStorage.setItem('admin_logged', 'true');
+    setShowLoginModal(false);
     addToast('管理员登录成功，欢迎访问！', 'success');
   };
 
@@ -156,6 +157,16 @@ export default function App() {
   };
 
 
+
+  // 校验管理员权限，未登录则自动弹起登录框
+  const checkAdminAuth = () => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      setShowLoginModal(true);
+      return false;
+    }
+    return true;
+  };
 
   // ==================== 数据库变更的核心修改器并同步 LocalStorage ====================
 
@@ -218,6 +229,7 @@ export default function App() {
 
   // 批量导入初始人员数据库
   const handleImportPersonnelExcel = (importedPeople) => {
+    if (!checkAdminAuth()) return;
     let updatedPersonnel = [...personnelList];
     const newHistories = [];
     const auditLogs = [];
@@ -276,6 +288,7 @@ export default function App() {
 
   // 1. 新增人员
   const handleAddPersonnel = (person) => {
+    if (!checkAdminAuth()) return;
     const newList = [...personnelList, person];
     savePersonnelList(newList);
 
@@ -290,6 +303,7 @@ export default function App() {
 
   // 2. 更新人员（包含双击行内保存）
   const handleUpdatePersonnel = (iqama, updates) => {
+    if (!checkAdminAuth()) return;
     let oldPerson = null;
     let newPerson = null;
 
@@ -340,6 +354,7 @@ export default function App() {
 
   // 3. 删除人员
   const handleDeletePersonnel = (iqama) => {
+    if (!checkAdminAuth()) return;
     const oldPerson = personnelList.find(p => p.iqama === iqama);
     if (!oldPerson) return;
 
@@ -353,6 +368,7 @@ export default function App() {
 
   // 4. 周度盘点批量确认与执行
   const handleConfirmReconciliation = (confirmedDiffs) => {
+    if (!checkAdminAuth()) return;
     let updatedPersonnel = [...personnelList];
     const newHistories = [];
     const auditLogs = [];
@@ -427,6 +443,7 @@ export default function App() {
 
   // 5. 批量执行调离
   const handleExecuteTransfer = (matchedTransfers) => {
+    if (!checkAdminAuth()) return;
     let updatedPersonnel = [...personnelList];
     const newHistories = [];
     const auditLogs = [];
@@ -465,6 +482,7 @@ export default function App() {
 
   // 6. 保存或覆盖薪资 (支持多条批量)
   const handleSaveSalary = (salaryEntries) => {
+    if (!checkAdminAuth()) return;
     let updatedSalary = [...salaryList];
     const auditLogs = [];
 
@@ -488,6 +506,7 @@ export default function App() {
 
   // 7. 删除薪酬
   const handleDeleteSalary = (iqama, cycle) => {
+    if (!checkAdminAuth()) return;
     const oldEntry = salaryList.find(s => s.iqama === iqama && s.cycle === cycle);
     if (!oldEntry) return;
 
@@ -524,6 +543,7 @@ export default function App() {
 
   // 9. 备份导入数据恢复
   const handleImportData = (jsonData) => {
+    if (!checkAdminAuth()) return;
     savePersonnelList(jsonData.personnelList || []);
     saveSalaryList(jsonData.salaryList || []);
     savePersonnelHistory(jsonData.personnelHistory || []);
@@ -538,6 +558,7 @@ export default function App() {
 
   // 10. 重置全部数据
   const handleResetData = () => {
+    if (!checkAdminAuth()) return;
     savePersonnelList([]);
     saveSalaryList([]);
     savePersonnelHistory([]);
@@ -546,6 +567,7 @@ export default function App() {
 
   // 11. 装载 Mock 演示数据
   const handleLoadMockData = () => {
+    if (!checkAdminAuth()) return;
     savePersonnelList(MOCK_PERSONNEL);
     saveSalaryList(MOCK_SALARY);
     
@@ -566,6 +588,8 @@ export default function App() {
         return (
           <PersonnelList 
             personnelList={personnelList}
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onAddPersonnel={handleAddPersonnel}
             onUpdatePersonnel={handleUpdatePersonnel}
             onDeletePersonnel={handleDeletePersonnel}
@@ -578,6 +602,8 @@ export default function App() {
           <MobilisationList 
             mobilisationList={mobilisationList}
             personnelList={personnelList}
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onUpdateMobilisation={saveMobilisationList}
             addToast={addToast}
           />
@@ -587,6 +613,8 @@ export default function App() {
           <WeeklyCheck 
             personnelList={personnelList}
             mobilisationList={mobilisationList}
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onConfirmReconciliation={handleConfirmReconciliation}
             addToast={addToast}
           />
@@ -595,6 +623,8 @@ export default function App() {
         return (
           <Transfer 
             personnelList={personnelList}
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onExecuteTransfer={handleExecuteTransfer}
             onAddPersonnel={handleAddPersonnel}
             addToast={addToast}
@@ -605,6 +635,8 @@ export default function App() {
           <Salary 
             personnelList={personnelList}
             salaryList={salaryList}
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onSaveSalary={handleSaveSalary}
             onDeleteSalary={handleDeleteSalary}
             addToast={addToast}
@@ -625,6 +657,8 @@ export default function App() {
       case 'settings':
         return (
           <Settings 
+            isLoggedIn={isLoggedIn}
+            onRequireLogin={() => setShowLoginModal(true)}
             onExportData={handleExportData}
             onImportData={handleImportData}
             onResetData={handleResetData}
@@ -637,17 +671,14 @@ export default function App() {
     }
   };
 
-  // 未登录拦截
-  if (!isLoggedIn) {
-    return <Login onLogin={handleLogin} />;
-  }
-
   return (
     <div className="app-container">
       {/* 侧边栏菜单 */}
       <Sidebar 
         activeTab={activeTab} 
         setActiveTab={setActiveTab} 
+        isLoggedIn={isLoggedIn}
+        onOpenLogin={() => setShowLoginModal(true)}
         onLogout={handleLogout}
       />
 
@@ -664,6 +695,16 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {/* 管理员登录弹窗浮层 */}
+      {showLoginModal && (
+        <div className="login-modal-overlay" onClick={() => setShowLoginModal(false)}>
+          <div className="login-modal-content" onClick={(e) => e.stopPropagation()}>
+            <button className="login-modal-close" onClick={() => setShowLoginModal(false)}>&times;</button>
+            <Login onLogin={handleLogin} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

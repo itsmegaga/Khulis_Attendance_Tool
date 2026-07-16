@@ -6,7 +6,8 @@ import {
   Trash2, 
   FileSpreadsheet, 
   ArrowUpDown,
-  BookOpen
+  BookOpen,
+  Lock
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
@@ -17,6 +18,8 @@ const DEPARTMENTS = [
 export default function MobilisationList({ 
   mobilisationList, 
   personnelList = [],
+  isLoggedIn,
+  onRequireLogin,
   onUpdateMobilisation,
   addToast 
 }) {
@@ -195,6 +198,11 @@ export default function MobilisationList({
 
   // 单条删除
   const handleDeleteItem = (iqama) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (window.confirm('确定要删除这名暂存人员的记录吗？')) {
       const newList = mobilisationList.filter(p => p.iqama !== iqama);
       onUpdateMobilisation(newList);
@@ -214,6 +222,11 @@ export default function MobilisationList({
 
   // 双击开始行内编辑
   const startEdit = (iqama, field, currentValue) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     setEditingCell({ iqama, field });
     setEditValue(currentValue || '');
   };
@@ -295,15 +308,24 @@ export default function MobilisationList({
           </p>
 
           <div 
-            className={`upload-zone ${isDragOver ? 'dragover' : ''}`}
-            onClick={() => document.getElementById('mob-file-input').click()}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+            className={`upload-zone ${isLoggedIn ? '' : 'upload-zone-locked'} ${isDragOver ? 'dragover' : ''}`}
+            onClick={isLoggedIn ? () => document.getElementById('mob-file-input').click() : onRequireLogin}
+            onDragOver={isLoggedIn ? handleDragOver : (e) => e.preventDefault()}
+            onDragLeave={isLoggedIn ? handleDragLeave : undefined}
+            onDrop={isLoggedIn ? handleDrop : undefined}
+            style={isLoggedIn ? {} : { cursor: 'pointer' }}
           >
-            <Upload className="upload-icon" size={32} style={{ color: 'var(--color-accent)' }} />
-            <div className="upload-text">点击或拖拽上传 Mobilisation List Excel</div>
-            <div className="upload-hint">支持解析安全部标准的 16 列动员明细表</div>
+            {isLoggedIn ? (
+              <Upload className="upload-icon" size={32} style={{ color: 'var(--color-accent)' }} />
+            ) : (
+              <Lock className="upload-icon" size={32} style={{ color: 'var(--text-muted)' }} />
+            )}
+            <div className="upload-text">
+              {isLoggedIn ? '点击或拖拽上传 Mobilisation List Excel' : '管理员登录后可上传动员培训清单'}
+            </div>
+            <div className="upload-hint">
+              {isLoggedIn ? '支持解析安全部标准的 16 列动员明细表' : '当前处于只读模式 🔒 (点击登录)'}
+            </div>
           </div>
           <input
             id="mob-file-input"

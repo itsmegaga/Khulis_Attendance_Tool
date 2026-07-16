@@ -9,12 +9,15 @@ import {
   Check, 
   Link, 
   UserPlus2,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Lock
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
 export default function Transfer({ 
   personnelList, 
+  isLoggedIn,
+  onRequireLogin,
   onExecuteTransfer, 
   onAddPersonnel, // 用于手动关联或新建
   addToast
@@ -153,9 +156,14 @@ export default function Transfer({
     }
   };
 
-  // 手动录入添加
+  // 手动单条录入至待处理列表
   const handleAddManual = (e) => {
     e.preventDefault();
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (!manualForm.name.trim() || !manualForm.iqama.trim() || !manualForm.destinationProject.trim()) {
       addToast('姓名、IQAMA 和调离项目为必填项！', 'error');
       return;
@@ -216,6 +224,11 @@ export default function Transfer({
 
   // 一键执行调离
   const handleExecute = () => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (matchResults.matched.length === 0) {
       addToast('没有成功匹配的可调离人员！', 'warning');
       return;
@@ -316,9 +329,19 @@ export default function Transfer({
           <h3 style={{ marginBottom: '16px' }}>待调离名册维护</h3>
           
           {/* 上传区域 */}
-          <div className="upload-zone" onClick={() => document.getElementById('transfer-file-input').click()} style={{ padding: '24px 20px', marginBottom: '20px' }}>
-            <Upload className="upload-icon" size={24} />
-            <div className="upload-text" style={{ fontSize: '13px' }}>上传调离名单 Excel</div>
+          <div 
+            className={`upload-zone ${isLoggedIn ? '' : 'upload-zone-locked'}`} 
+            onClick={isLoggedIn ? () => document.getElementById('transfer-file-input').click() : onRequireLogin} 
+            style={{ padding: '24px 20px', marginBottom: '20px', cursor: 'pointer' }}
+          >
+            {isLoggedIn ? (
+              <Upload className="upload-icon" size={24} />
+            ) : (
+              <Lock className="upload-icon" size={24} style={{ color: 'var(--text-muted)' }} />
+            )}
+            <div className="upload-text" style={{ fontSize: '13px' }}>
+              {isLoggedIn ? '上传调离名单 Excel' : '管理员登录后可上传调离名单'}
+            </div>
           </div>
           <input
             id="transfer-file-input"
@@ -451,8 +474,11 @@ export default function Transfer({
                 匹配成功清单 ({matchResults.matched.length})
               </span>
               {matchResults.matched.length > 0 && (
-                <button className="btn btn-success btn-sm" onClick={handleExecute}>
-                  <Check size={14} />
+                <button 
+                  className={`btn ${isLoggedIn ? 'btn-success' : 'btn-success btn-locked'} btn-sm`} 
+                  onClick={isLoggedIn ? handleExecute : onRequireLogin}
+                >
+                  {isLoggedIn ? <Check size={14} /> : <Lock size={14} />}
                   一键执行调离
                 </button>
               )}

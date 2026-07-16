@@ -1,4 +1,3 @@
-import React, { useState, useMemo } from 'react';
 import { 
   Search, 
   UserPlus, 
@@ -13,14 +12,17 @@ import {
   Briefcase,
   UserMinus,
   Download,
-  Upload
+  Upload,
+  Lock
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
 export default function PersonnelList({ 
   personnelList, 
-  onAddPersonnel, 
-  onUpdatePersonnel, 
+  isLoggedIn,
+  onRequireLogin,
+  onAddPersonnel,
+  onUpdatePersonnel,
   onDeletePersonnel,
   onImportPersonnel,
   addToast
@@ -336,6 +338,11 @@ export default function PersonnelList({
 
   // 处理双击进入编辑
   const handleDoubleClick = (iqama, field, currentValue) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     setEditingCell({ iqama, field });
     setEditValue(currentValue || '');
   };
@@ -522,8 +529,12 @@ export default function PersonnelList({
             <Download size={16} />
             下载导入模板
           </button>
-          <button className="btn btn-secondary" onClick={() => importInputRef.current?.click()} title="批量上传初始人员库">
-            <Upload size={16} />
+          <button 
+            className={`btn ${isLoggedIn ? 'btn-secondary' : 'btn-secondary btn-locked'}`} 
+            onClick={isLoggedIn ? () => importInputRef.current?.click() : onRequireLogin} 
+            title={isLoggedIn ? "批量上传初始人员库" : "请先登录管理员账号以导入人员 Excel"}
+          >
+            {isLoggedIn ? <Upload size={16} /> : <Lock size={16} />}
             导入人员 Excel
           </button>
           <input
@@ -533,16 +544,23 @@ export default function PersonnelList({
             accept=".xlsx, .xls"
             onChange={handleImportExcel}
           />
-          <button className="btn btn-danger" onClick={() => setIsOffModalOpen(true)} title="统一办理在职人员退场登记">
-            <UserMinus size={16} />
+          <button 
+            className={`btn ${isLoggedIn ? 'btn-danger' : 'btn-danger btn-locked'}`} 
+            onClick={isLoggedIn ? () => setIsOffModalOpen(true) : onRequireLogin} 
+            title={isLoggedIn ? "统一办理在职人员退场登记" : "请先登录管理员账号以办理退场"}
+          >
+            {isLoggedIn ? <UserMinus size={16} /> : <Lock size={16} />}
             人员退场
           </button>
           <button className="btn btn-secondary" onClick={exportToExcel}>
             <FileSpreadsheet size={16} />
             导出 Excel
           </button>
-          <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
-            <UserPlus size={16} />
+          <button 
+            className={`btn ${isLoggedIn ? 'btn-primary' : 'btn-primary btn-locked'}`} 
+            onClick={isLoggedIn ? () => setIsModalOpen(true) : onRequireLogin}
+          >
+            {isLoggedIn ? <UserPlus size={16} /> : <Lock size={16} />}
             新增人员
           </button>
         </div>

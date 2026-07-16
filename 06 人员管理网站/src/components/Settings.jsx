@@ -6,10 +6,13 @@ import {
   Database, 
   AlertTriangle, 
   RefreshCw,
-  SunDim
+  SunDim,
+  Lock
 } from 'lucide-react';
 
 export default function Settings({ 
+  isLoggedIn,
+  onRequireLogin,
   onExportData, 
   onImportData, 
   onResetData, 
@@ -20,6 +23,11 @@ export default function Settings({
 
   // 处理导入 JSON 数据备份
   const handleImportFile = (e) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -49,6 +57,11 @@ export default function Settings({
 
   // 处理重置
   const handleReset = () => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (window.confirm('危险：此操作将全量抹除系统中的所有数据，使系统回到初始未配置状态！确定要继续吗？')) {
       if (window.confirm('最后一次确认：您真的要清空所有数据吗？此操作不可逆！')) {
         onResetData();
@@ -59,6 +72,11 @@ export default function Settings({
 
   // 载入演示数据
   const handleLoadMock = () => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (window.confirm('载入演示数据将注入 5 名初始光伏现场员工以及相关的薪酬明细、异动日志。是否继续？')) {
       onLoadMockData();
       addToast('演示数据装载成功！', 'success');
@@ -89,11 +107,11 @@ export default function Settings({
             </button>
 
             <button 
-              className="btn btn-secondary" 
-              onClick={() => fileInputRef.current?.click()}
+              className={`btn ${isLoggedIn ? 'btn-secondary' : 'btn-secondary btn-locked'}`} 
+              onClick={isLoggedIn ? () => fileInputRef.current?.click() : onRequireLogin}
               style={{ justifyContent: 'flex-start' }}
             >
-              <Upload size={16} />
+              {isLoggedIn ? <Upload size={16} /> : <Lock size={16} />}
               恢复数据 (导入 .json 备份文件)
             </button>
             <input 
@@ -117,8 +135,11 @@ export default function Settings({
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
               如果您是第一次使用本系统，可以一键载入沙特阿尔舒巴赫光伏现场的演示人员、部门结构、异动历史及测试薪资台账，以快速体验系统完整功能。
             </p>
-            <button className="btn btn-secondary btn-block" onClick={handleLoadMock}>
-              <RefreshCw size={14} />
+            <button 
+              className={`btn ${isLoggedIn ? 'btn-secondary' : 'btn-secondary btn-locked'} btn-block`} 
+              onClick={isLoggedIn ? handleLoadMock : onRequireLogin}
+            >
+              {isLoggedIn ? <RefreshCw size={14} /> : <Lock size={14} />}
               载入光伏项目演示数据
             </button>
           </div>
@@ -132,8 +153,11 @@ export default function Settings({
             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
               重置系统会将所有保存在 LocalStorage 的数据（人员主表、工资表、盘点表、审计日志）永久清空。
             </p>
-            <button className="btn btn-danger btn-block" onClick={handleReset}>
-              <Trash2 size={14} />
+            <button 
+              className={`btn ${isLoggedIn ? 'btn-danger' : 'btn-danger btn-locked'} btn-block`} 
+              onClick={isLoggedIn ? handleReset : onRequireLogin}
+            >
+              {isLoggedIn ? <Trash2 size={14} /> : <Lock size={14} />}
               全量清空系统数据库
             </button>
           </div>

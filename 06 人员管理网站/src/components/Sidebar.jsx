@@ -7,10 +7,11 @@ import {
   Database,
   LogOut,
   SunDim,
-  ShieldCheck
+  ShieldCheck,
+  LogIn
 } from 'lucide-react';
 
-export default function Sidebar({ activeTab, setActiveTab, onLogout }) {
+export default function Sidebar({ activeTab, setActiveTab, isLoggedIn, onOpenLogin, onLogout }) {
   const menuItems = [
     { id: 'personnel', label: '人员数据库', icon: Users },
     { id: 'mobilisation', label: '安全培训暂存库', icon: ShieldCheck },
@@ -51,15 +52,27 @@ export default function Sidebar({ activeTab, setActiveTab, onLogout }) {
       </ul>
 
       <div className="sidebar-footer" style={{ justifyContent: 'center' }}>
-        <button 
-          onClick={onLogout} 
-          className="btn btn-secondary btn-sm btn-block" 
-          style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: 'var(--color-danger)' }}
-          title="注销管理员账号"
-        >
-          <LogOut size={14} />
-          <span>注销退出</span>
-        </button>
+        {isLoggedIn ? (
+          <button 
+            onClick={onLogout} 
+            className="btn btn-secondary btn-sm btn-block" 
+            style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: 'var(--color-danger)' }}
+            title="注销管理员账号"
+          >
+            <LogOut size={14} />
+            <span>安全登出 (Admin)</span>
+          </button>
+        ) : (
+          <button 
+            onClick={onOpenLogin} 
+            className="btn btn-primary btn-sm btn-block" 
+            style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+            title="登录管理员账号以修改数据"
+          >
+            <LogIn size={14} />
+            <span>管理员登录</span>
+          </button>
+        )}
       </div>
     </aside>
   );

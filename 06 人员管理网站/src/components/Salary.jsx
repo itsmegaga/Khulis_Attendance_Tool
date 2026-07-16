@@ -8,7 +8,8 @@ import {
   BarChart4, 
   TableProperties,
   ArrowRight,
-  Download
+  Download,
+  Lock
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -33,6 +34,8 @@ const COLORS = ['#0284c7', '#f97316', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'
 export default function Salary({ 
   personnelList, 
   salaryList, 
+  isLoggedIn,
+  onRequireLogin,
   onSaveSalary, 
   onDeleteSalary,
   addToast
@@ -296,6 +299,11 @@ export default function Salary({
   // 手动录入单条薪资
   const handleManualSubmit = (e) => {
     e.preventDefault();
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     if (!newSalary.iqama.trim() || !newSalary.amount) {
       addToast('IQAMA 号和薪资金额为必填项！', 'error');
       return;
@@ -668,6 +676,11 @@ export default function Salary({
                             className="btn btn-secondary btn-sm"
                             style={{ color: 'var(--color-danger)', border: 'none', background: 'none' }}
                             onClick={() => {
+                              if (!isLoggedIn) {
+                                addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+                                onRequireLogin();
+                                return;
+                              }
                               if (window.confirm('确认删除这条工资发放流水吗？')) {
                                 onDeleteSalary(item.iqama, item.cycle);
                                 addToast('薪资账单已移出', 'success');
@@ -691,10 +704,22 @@ export default function Salary({
             <div className="card" style={{ marginBottom: '24px' }}>
               <h3 style={{ marginBottom: '16px' }}>Excel 批量导入薪酬</h3>
               
-              <div className="upload-zone" onClick={() => document.getElementById('salary-file-input').click()}>
-                <Upload className="upload-icon" size={32} />
-                <div className="upload-text">点击或拖拽上传薪资单</div>
-                <div className="upload-hint">自动根据月份周期覆盖老数据</div>
+              <div 
+                className={`upload-zone ${isLoggedIn ? '' : 'upload-zone-locked'}`} 
+                onClick={isLoggedIn ? () => document.getElementById('salary-file-input').click() : onRequireLogin}
+                style={{ cursor: 'pointer' }}
+              >
+                {isLoggedIn ? (
+                  <Upload className="upload-icon" size={32} />
+                ) : (
+                  <Lock className="upload-icon" size={32} style={{ color: 'var(--text-muted)' }} />
+                )}
+                <div className="upload-text">
+                  {isLoggedIn ? '点击或拖拽上传薪资单' : '管理员登录后可上传薪资单'}
+                </div>
+                <div className="upload-hint">
+                  {isLoggedIn ? '自动根据月份周期覆盖老数据' : '当前处于只读模式 🔒 (点击登录)'}
+                </div>
               </div>
               <input
                 id="salary-file-input"
@@ -781,8 +806,12 @@ export default function Salary({
                   </select>
                 </div>
 
-                <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: '12px' }}>
-                  <Plus size={16} />
+                <button 
+                  type="submit" 
+                  className={`btn ${isLoggedIn ? 'btn-primary' : 'btn-primary btn-locked'} btn-block`} 
+                  style={{ marginTop: '12px' }}
+                >
+                  {isLoggedIn ? <Plus size={16} /> : <Lock size={16} />}
                   保存账目
                 </button>
               </form>

@@ -1,4 +1,3 @@
-import React, { useState, useMemo } from 'react';
 import { 
   FileSpreadsheet, 
   Upload, 
@@ -9,7 +8,8 @@ import {
   UserMinus,
   Check,
   AlertTriangle,
-  FileDown
+  FileDown,
+  Lock
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
@@ -20,6 +20,8 @@ const DEPARTMENTS = [
 export default function WeeklyCheck({ 
   personnelList, 
   mobilisationList = [],
+  isLoggedIn,
+  onRequireLogin,
   onConfirmReconciliation,
   addToast
 }) {
@@ -43,6 +45,11 @@ export default function WeeklyCheck({
   const [diffEditValue, setDiffEditValue] = useState('');
 
   const startDiffEdit = (iqama, field, currentValue) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     setEditingDiffCell({ iqama, field });
     setDiffEditValue(currentValue || '');
   };
@@ -298,6 +305,11 @@ export default function WeeklyCheck({
 
   // 删除某条盘点数据
   const handleDeleteEntry = (iqama) => {
+    if (!isLoggedIn) {
+      addToast('您当前处于只读模式，请先登录管理员账号！', 'warning');
+      onRequireLogin();
+      return;
+    }
     setReconList(prev => prev.filter(p => p.iqama !== iqama));
   };
 
@@ -762,8 +774,13 @@ export default function WeeklyCheck({
                   onChange={e => setManualPerson({ ...manualPerson, company: e.target.value })}
                 />
               </div>
-              <button type="submit" className="btn btn-primary" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Plus size={16} />
+              <button 
+                type="submit" 
+                className={`btn ${isLoggedIn ? 'btn-primary' : 'btn-primary btn-locked'}`} 
+                onClick={isLoggedIn ? undefined : (e) => { e.preventDefault(); onRequireLogin(); }}
+                style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                {isLoggedIn ? <Plus size={16} /> : <Lock size={16} />}
                 添加
               </button>
             </form>
@@ -776,15 +793,23 @@ export default function WeeklyCheck({
               <h3 style={{ marginBottom: '16px' }}>导入盘点文件</h3>
               
               <div 
-                className={`upload-zone ${isDragOver ? 'dragover' : ''}`}
-                onClick={() => document.getElementById('excel-file-input').click()}
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
+                className={`upload-zone ${isLoggedIn ? '' : 'upload-zone-locked'} ${isDragOver ? 'dragover' : ''}`}
+                onClick={isLoggedIn ? () => document.getElementById('excel-file-input').click() : onRequireLogin}
+                onDragOver={isLoggedIn ? handleDragOver : (e) => e.preventDefault()}
+                onDragLeave={isLoggedIn ? handleDragLeave : undefined}
+                onDrop={isLoggedIn ? handleDrop : undefined}
               >
-                <Upload className="upload-icon" size={32} />
-                <div className="upload-text">点击或拖拽 Excel 文件上传</div>
-                <div className="upload-hint">支持多 Sheet 部门表或单 Sheet 带部门列</div>
+                {isLoggedIn ? (
+                  <Upload className="upload-icon" size={32} />
+                ) : (
+                  <Lock className="upload-icon" size={32} style={{ color: 'var(--text-muted)' }} />
+                )}
+                <div className="upload-text">
+                  {isLoggedIn ? '点击或拖拽 Excel 文件上传' : '管理员登录后可上传盘点单'}
+                </div>
+                <div className="upload-hint">
+                  {isLoggedIn ? '支持多 Sheet 部门表或单 Sheet 带部门列' : '当前处于只读模式 🔒 (点击登录)'}
+                </div>
               </div>
               <input
                 id="excel-file-input"
@@ -811,12 +836,12 @@ export default function WeeklyCheck({
               </p>
               
               <button 
-                className="btn btn-primary btn-block" 
-                onClick={triggerDiffAnalysis}
-                disabled={reconList.length === 0}
-                style={{ opacity: reconList.length === 0 ? 0.6 : 1 }}
+                className={`btn ${isLoggedIn ? 'btn-primary' : 'btn-primary btn-locked'} btn-block`} 
+                onClick={isLoggedIn ? triggerDiffAnalysis : onRequireLogin}
+                disabled={isLoggedIn && reconList.length === 0}
+                style={{ opacity: (isLoggedIn && reconList.length === 0) ? 0.6 : 1 }}
               >
-                <CheckCircle size={16} />
+                {isLoggedIn ? <CheckCircle size={16} /> : <Lock size={16} />}
                 启动差异比对 ({reconList.length} 人)
               </button>
             </div>
@@ -842,8 +867,11 @@ export default function WeeklyCheck({
               <button className="btn btn-secondary" onClick={() => setShowDiff(false)}>
                 返回编辑盘点表
               </button>
-              <button className="btn btn-success" onClick={handleConfirmReview}>
-                <Check size={16} />
+              <button 
+                className={`btn ${isLoggedIn ? 'btn-success' : 'btn-success btn-locked'}`} 
+                onClick={isLoggedIn ? handleConfirmReview : onRequireLogin}
+              >
+                {isLoggedIn ? <Check size={16} /> : <Lock size={16} />}
                 确认并批量更新人员库
               </button>
             </div>
