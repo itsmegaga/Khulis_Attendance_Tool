@@ -658,77 +658,120 @@ def extract_employees_from_bytes(file_bytes, logs):
 @app.route('/api/merge', methods=['POST'])
 def merge_attendance_files():
     logs = []
-    logs.append("🚀 启动考勤刷卡记录多表合并渲染引擎 (双 Sheet 原始格式复刻版)...")
+    logs.append("🚀 启动考勤刷卡记录多表合并渲染引擎 (轻量化 JSON 样式复刻版)...")
     try:
-        uploaded_files = request.files.getlist('files')
-        if not uploaded_files or len(uploaded_files) == 0 or (len(uploaded_files) == 1 and uploaded_files[0].filename == ""):
-            return jsonify({"success": False, "error": "请至少选择或拖入一份员工刷卡记录表 (.xls)"}), 400
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "error": "请求参数无效。"}), 400
             
-        logs.append(f"📂 接收到 {len(uploaded_files)} 个待处理的 Excel 文件。")
+        template_base64 = data.get("template_file")
+        template_filename = data.get("template_filename", "Machine1.xls")
+        raw_employees = data.get("employees", [])
         
-        merged_employees = []
-        first_file_bytes = None
-        first_file_name = ""
-        
-        for up_file in uploaded_files:
-            fn = up_file.filename
-            if not fn.lower().endswith('.xls'):
-                logs.append(f"⚠️ 跳过非 .xls 格式文件: {fn}")
-                continue
-                
-            file_bytes = up_file.read()
-            if first_file_bytes is None:
-                first_file_bytes = file_bytes
-                first_file_name = fn
-                
-            logs.append(f"📖 正在解析文件: {fn}...")
-            emps = extract_employees_from_bytes(file_bytes, logs)
-            logs.append(f"  成功提取了 {len(emps)} 名员工记录。")
+        if not template_base64:
+            return jsonify({"success": False, "error": "缺少样式模板文件数据。"}), 400
+        if not raw_employees:
+            return jsonify({"success": False, "error": "未接收到待合并的员工打卡数据。"}), 400
             
-            for emp in emps:
-                existing = find_merge_employee(merged_employees, emp.emp_id, emp.name)
-                if existing:
-                    if emp.name and not existing.name:
-                        existing.name = emp.name
-                    if emp.dept and not existing.dept:
-                        existing.dept = emp.dept
-                    for c in range(1, 25):
-                        existing.punches[c].update(emp.punches[c])
-                else:
-                    new_emp = MergeEmployeeData(emp.emp_id)
-                    new_emp.name = emp.name
-                    new_emp.dept = emp.dept
-                    for c in range(1, 25):
-                        new_emp.punches[c].update(emp.punches[c])
-                    merged_employees.append(new_emp)
-                    
-        if not merged_employees:
-            return jsonify({
-                "success": False,
-                "error": "未能从上传的文件中解析合并出任何有效的员工卡片，请确保上传了正确的旧版 .xls 考勤表文件！",
-                "log": logs
-            }), 400
-            
-        # 过滤出有实际打卡记录的活跃员工
-        active_emps = []
-        for emp in merged_employees:
-            has_any_punch = any(len(emp.punches[c]) > 0 for c in range(1, 25))
-            if has_any_punch:
-                active_emps.append(emp)
-                
-        # 按照工号数值升序排序
-        active_emps.sort(key=lambda x: x.emp_id)
-        logs.append(f"📊 数据合并归并完成：共计 {len(merged_employees)} 名去重员工，其中有实际打卡记录的活跃员工 {len(active_emps)} 名。")
+        logs.append(f"📂 接收到 {len(raw_employees)} 条员工解析记录。")
         
-        # 复制样式模板
-        logs.append(f"🎨 正在从模板文件 {first_file_name} 复制原始字体和单元格边框样式...")
+        first_file_bytes = base64.b64decode(template_base64)
+        
+        # 复制样式模板以获取日期序列和样式信息
+        logs.append(f"🎨 正在从模板文件 {template_filename} 复制原始字体和单元格边框样式并提取考勤日期...")
         template_rb = xlrd.open_workbook(file_contents=first_file_bytes, formatting_info=True)
         template_sheet = template_rb.sheet_by_index(0)
         
+        # 建立绝对日期到列号 1 到 24 的映射
+        start_date, end_date = parse_date_range(template_sheet)
+        date_seq = []
+        if start_date and end_date:
+            curr = start_date
+            while curr <= end_date:
+                date_seq.append(curr)
+                curr += timedelta(days=1)
+                
+        date_to_col = {}
+        header_row_vals = template_sheet.row_values(5)
+        for c in range(1, 25):
+            cell_val = header_row_vals[c]
+            day_num = None
+            if isinstance(cell_val, float):
+                day_num = int(cell_val)
+            elif isinstance(cell_val, int):
+                day_num = cell_val
+            else:
+                val_str = str(cell_val).strip()
+                if val_str.endswith(".0"):
+                    val_str = val_str[:-2]
+                if val_str.isdigit():
+                    day_num = int(val_str)
+            if day_num is not None:
+                full_date_str = get_full_date(day_num, date_seq)
+                if full_date_str:
+                    date_to_col[full_date_str] = c
+                    
+        # 开始在内存中对所有前端解析到的员工数据进行合并去重
+        merged_employees = []
+        for emp in raw_employees:
+            gh = emp.get("工号")
+            if gh is None or str(gh).strip() == "":
+                continue
+            try:
+                gh_int = int(float(str(gh).strip()))
+            except:
+                gh_int = str(gh).strip()
+                
+            name = emp.get("姓名", "")
+            dept = emp.get("部门", "")
+            punch_data = emp.get("打卡数据", {})
+            
+            existing = find_merge_employee(merged_employees, gh_int, name)
+            if existing:
+                if name and not existing.name:
+                    existing.name = name
+                if dept and not existing.dept:
+                    existing.dept = dept
+                for dt_str, times in punch_data.items():
+                    col_idx = date_to_col.get(dt_str)
+                    if col_idx is not None:
+                        if isinstance(times, list):
+                            existing.punches[col_idx].update(times)
+                        elif isinstance(times, str):
+                            ts = [t.strip() for t in times.split('\n') if t.strip()]
+                            existing.punches[col_idx].update(ts)
+            else:
+                new_emp = MergeEmployeeData(gh_int)
+                new_emp.name = name
+                new_emp.dept = dept
+                for dt_str, times in punch_data.items():
+                    col_idx = date_to_col.get(dt_str)
+                    if col_idx is not None:
+                        if isinstance(times, list):
+                            new_emp.punches[col_idx].update(times)
+                        elif isinstance(times, str):
+                            ts = [t.strip() for t in times.split('\n') if t.strip()]
+                            new_emp.punches[col_idx].update(ts)
+                merged_employees.append(new_emp)
+                
+        if not merged_employees:
+            return jsonify({
+                "success": False,
+                "error": "未能成功合并任何员工记录！",
+                "log": logs
+            }), 400
+            
+        # 过滤出活跃员工并排序
+        active_emps = [emp for emp in merged_employees if any(len(emp.punches[c]) > 0 for c in range(1, 25))]
+        active_emps.sort(key=lambda x: x.emp_id)
+        
+        logs.append(f"📊 数据合并归并完成：共计 {len(merged_employees)} 名去重员工，其中活跃员工 {len(active_emps)} 名。")
+        
+        # 使用 xlutils.copy 制作合并表
         wb = xlutils.copy.copy(template_rb)
         sheet = wb.get_sheet(0)
         
-        # 提取样式
+        # 提取单元格样式
         header_xf_indices = [template_sheet.cell_xf_index(4, c) for c in range(32)]
         date_xf_indices = [template_sheet.cell_xf_index(5, c) for c in range(32)]
         punch_xf_indices = [template_sheet.cell_xf_index(12, c) for c in range(32)]
@@ -739,10 +782,10 @@ def merge_attendance_files():
         
         date_values = [template_sheet.cell_value(5, c) for c in range(32)]
         
-        # 清空 Sheet 0 旧数据行
+        # 清除旧行
         sheet._Worksheet__rows.clear()
         
-        # 重写表头 Row 0 到 3
+        # 重写原表头
         for r in range(4):
             for c in range(32):
                 val = template_sheet.cell_value(r, c)
@@ -752,7 +795,7 @@ def merge_attendance_files():
                 
         curr_row = 4
         
-        # 写入活跃员工卡片
+        # 写入活跃员工
         for emp in active_emps:
             info_row_vals = [""] * 32
             info_row_vals[4] = "工号："
