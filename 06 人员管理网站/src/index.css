@@ -964,7 +964,7 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
-  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%); /* 温暖轻盈的浅灰白底色，与系统色调高度融合 */
+  background: linear-gradient(135deg, #fbfaf7 0%, #f4f1ea 100%); /* 温暖轻盈的暖米底色，与系统色调高度融合 */
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -985,7 +985,7 @@ body {
 .aurora-1 {
   width: 500px;
   height: 500px;
-  background: radial-gradient(circle, #0284c7 0%, rgba(2, 132, 199, 0) 70%); /* 天蓝 */
+  background: radial-gradient(circle, #b94b32 0%, rgba(185, 75, 50, 0) 70%); /* 赤陶红褐 */
   top: -10%;
   left: 10%;
   animation: floatSlow 22s infinite alternate;
@@ -994,7 +994,7 @@ body {
 .aurora-2 {
   width: 600px;
   height: 600px;
-  background: radial-gradient(circle, #f59e0b 0%, rgba(245, 158, 11, 0) 70%); /* 金黄，比橙色温润 */
+  background: radial-gradient(circle, #c2823a 0%, rgba(194, 130, 58, 0) 70%); /* 暖金橙黄 */
   bottom: -15%;
   right: 15%;
   animation: floatSlow 28s infinite alternate-reverse;
@@ -1003,7 +1003,7 @@ body {
 .aurora-3 {
   width: 400px;
   height: 400px;
-  background: radial-gradient(circle, #38bdf8 0%, rgba(56, 189, 248, 0) 70%); /* 淡蓝 */
+  background: radial-gradient(circle, #e59b84 0%, rgba(229, 155, 132, 0) 70%); /* 柔粉红褐 */
   top: 40%;
   right: 30%;
   animation: floatSlow 18s infinite alternate;
@@ -1022,7 +1022,7 @@ body {
   left: 0;
   width: 100%;
   height: 100%;
-  background-image: radial-gradient(rgba(15, 23, 42, 0.03) 1.5px, transparent 1.5px); /* 暗色微点 */
+  background-image: radial-gradient(rgba(31, 27, 24, 0.04) 1.5px, transparent 1.5px); /* 褐暗色微点 */
   background-size: 24px 24px;
   pointer-events: none;
 }
@@ -1035,14 +1035,14 @@ body {
   max-width: 90%;
   border-radius: 24px;
   padding: 3px; /* 留出炫光边框缝隙 */
-  background: linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(245, 158, 11, 0.15) 100%);
-  box-shadow: 0 30px 60px -15px rgba(15, 23, 42, 0.08); /* 柔和的环境散射阴影，而非沉重的黑色 */
+  background: linear-gradient(135deg, rgba(185, 75, 50, 0.15) 0%, rgba(194, 130, 58, 0.15) 100%);
+  box-shadow: 0 30px 60px -15px rgba(31, 27, 24, 0.06); /* 柔和的赤陶红散射阴影 */
   overflow: hidden;
 }
 
 .login-card-inner {
   position: relative;
-  background: rgba(255, 255, 255, 0.75); /* 高端浅色半透明磨砂纸质面 */
+  background: rgba(255, 255, 255, 0.8); /* 高端浅色半透明磨砂纸质面 */
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-radius: 22px;
@@ -1051,7 +1051,7 @@ body {
   flex-direction: column;
   align-items: center;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.75);
 }
 
 .login-card-inner.is-in-modal {
@@ -1070,12 +1070,12 @@ body {
   background: conic-gradient(
     from 180deg at 50% 50%,
     transparent 0deg,
-    #0284c7 120deg,
-    #f59e0b 240deg,
+    #b94b32 120deg,
+    #c2823a 240deg,
     transparent 360deg
   );
   animation: rotateGlow 6s linear infinite;
-  opacity: 0.08; /* 在白色背景下采用极为克制优雅的透光度 */
+  opacity: 0.08; /* 在暖色背景下采用极为克制优雅的透光度 */
   pointer-events: none;
   z-index: 0;
 }
@@ -1099,7 +1099,7 @@ body {
   transform: translate(-50%, -50%);
   width: 70px;
   height: 70px;
-  background: radial-gradient(circle, rgba(2, 132, 199, 0.2) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(185, 75, 50, 0.2) 0%, transparent 70%);
   filter: blur(8px);
   animation: pulseLogo 3s infinite alternate;
 }
@@ -1112,12 +1112,12 @@ body {
 .login-logo-circle {
   width: 58px;
   height: 58px;
-  background: linear-gradient(135deg, #0284c7 0%, #10b981 100%);
+  background: linear-gradient(135deg, #b94b32 0%, #c2823a 100%); /* 陶红到暖金渐变 */
   border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 20px -5px rgba(2, 132, 199, 0.2);
+  box-shadow: 0 10px 20px -5px rgba(185, 75, 50, 0.2);
   z-index: 1;
 }
 
@@ -1136,19 +1136,19 @@ body {
   font-weight: 800;
   letter-spacing: -0.5px;
   margin-bottom: 6px;
-  color: var(--text-primary); /* 炭黑色，保持和网站字体一致 */
+  color: var(--text-primary); /* 暖炭深褐黑，保持和网站字体一致 */
   z-index: 2;
 }
 
 .title-gradient-suffix {
-  background: linear-gradient(135deg, #0284c7 0%, #f59e0b 100%);
+  background: linear-gradient(135deg, #b94b32 0%, #c2823a 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .login-subtitle-new {
   font-size: 13px;
-  color: var(--text-secondary); /* 炭灰次级字色 */
+  color: var(--text-secondary); /* 暖炭次级字色 */
   margin-bottom: 24px;
   z-index: 2;
 }
@@ -1184,7 +1184,7 @@ body {
 .input-icon-custom {
   position: absolute;
   left: 14px;
-  color: #8fa0b5;
+  color: #a39e95; /* 暖灰褐图标 */
   transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
@@ -1201,8 +1201,8 @@ body {
 
 .form-input-custom:focus {
   outline: none;
-  border-color: #0284c7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.1);
+  border-color: #b94b32; /* 赤陶红聚焦 */
+  box-shadow: 0 0 0 3px rgba(185, 75, 50, 0.1);
 }
 
 /* 聚焦时前置图标的微跳跃交互 */
@@ -1211,7 +1211,7 @@ body {
 }
 
 .input-wrapper-custom:focus-within .input-icon-custom {
-  color: #0284c7;
+  color: #b94b32;
   transform: scale(1.15) rotate(5deg);
 }
 
@@ -1220,7 +1220,7 @@ body {
   position: relative;
   width: 100%;
   padding: 13px;
-  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  background: linear-gradient(135deg, #b94b32 0%, #983a23 100%); /* 赤陶橙红渐变 */
   border: none;
   border-radius: 12px;
   color: white;
@@ -1233,13 +1233,13 @@ body {
   justify-content: center;
   gap: 8px;
   transition: all 0.2s ease;
-  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.15);
+  box-shadow: 0 4px 12px rgba(185, 75, 50, 0.15);
 }
 
 .btn-login-submit:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.25);
-  background: linear-gradient(135deg, #0284c7 0%, #0284c7 100%);
+  box-shadow: 0 6px 18px rgba(185, 75, 50, 0.25);
+  background: linear-gradient(135deg, #a03c27 0%, #983a23 100%);
 }
 
 .btn-login-submit:active:not(:disabled) {
