@@ -176,6 +176,40 @@ def extract_employees(file_path):
         
     return employees
 
+from datetime import datetime
+
+def calc_work_hours(times):
+    if not times:
+        return ""
+    if len(times) == 1:
+        return "/"
+    
+    sorted_t = sorted(list(times))
+    try:
+        fmt = "%H:%M"
+        t_first = datetime.strptime(sorted_t[0], fmt)
+        t_last = datetime.strptime(sorted_t[-1], fmt)
+        
+        if len(sorted_t) >= 4:
+            t_mid_start = datetime.strptime(sorted_t[1], fmt)
+            t_mid_end = datetime.strptime(sorted_t[2], fmt)
+            delta = (t_last - t_first) - (t_mid_end - t_mid_start)
+        else:
+            delta = t_last - t_first
+            
+        hours = delta.total_seconds() / 3600.0
+        return round(hours, 2)
+    except:
+        return "/"
+
+def get_display_day(val):
+    if isinstance(val, float):
+        return str(int(val))
+    val_str = str(val).strip()
+    if val_str.endswith('.0'):
+        val_str = val_str[:-2]
+    return val_str
+
 def main():
     source_dir = '/Users/gaga/Documents/01 个人/05 学习资料/02 Vibe Coding案例/04 广联达系统/04 考勤核查及优化网站/刷卡记录表合并'
     output_file = os.path.join(source_dir, '合并刷卡记录表.xls')
@@ -308,6 +342,7 @@ def main():
     data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
     yes_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
     no_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color rose')
+    warn_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color light_orange')
     
     # 设置列宽
     sheet2.col(0).width = 4000
@@ -316,7 +351,12 @@ def main():
     sheet2.col(3).width = 4000
     
     # 写入表头
-    headers = ['工号', '姓名', '部门', '有无打卡记录']
+    headers = ['工号', '姓名', '部门', '有无打卡记录'] + [get_display_day(date_values[c]) for c in range(1, 25)]
+    
+    # 日期列宽统一设置为 1500
+    for c_idx in range(24):
+        sheet2.col(4 + c_idx).width = 1500
+        
     sheet2.row(0).height = 400
     sheet2.row(0).height_mismatch = True
     for c, h in enumerate(headers):
@@ -338,6 +378,19 @@ def main():
         sheet2.write(r, 1, emp.name, data_style)
         sheet2.write(r, 2, emp.dept, data_style)
         sheet2.write(r, 3, status, status_style)
+        
+        # 写入每日工作小时数和高亮警示
+        for c in range(1, 25):
+            times = emp.punches[c]
+            val = calc_work_hours(times)
+            
+            cnt = len(times)
+            if 1 <= cnt <= 3:
+                cell_style = warn_style
+            else:
+                cell_style = data_style
+                
+            sheet2.write(r, 4 + (c - 1), val, cell_style)
         
     # 保存合并表
     wb.save(output_file)

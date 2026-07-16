@@ -654,6 +654,31 @@ def extract_employees_from_bytes(file_bytes, logs):
                 employees.append(emp_data)
         i += 1
     return employees
+def calc_work_hours(times):
+    if not times:
+        return ""
+    if len(times) == 1:
+        return "/"
+    
+    sorted_t = sorted(list(times))
+    try:
+        fmt = "%H:%M"
+        t_first = datetime.strptime(sorted_t[0], fmt)
+        t_last = datetime.strptime(sorted_t[-1], fmt)
+        
+        if len(sorted_t) >= 4:
+            t_mid_start = datetime.strptime(sorted_t[1], fmt)
+            t_mid_end = datetime.strptime(sorted_t[2], fmt)
+            # 计算总工作时长 = (最晚 - 最早) - (第三次打卡 - 第二次打卡)
+            delta = (t_last - t_first) - (t_mid_end - t_mid_start)
+        else:
+            # 2次或3次打卡
+            delta = t_last - t_first
+            
+        hours = delta.total_seconds() / 3600.0
+        return round(hours, 2)
+    except Exception as e:
+        return "/"
 
 @app.route('/api/merge', methods=['POST'])
 def merge_attendance_files():
@@ -844,13 +869,22 @@ def merge_attendance_files():
         data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
         yes_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
         no_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color rose')
+        warn_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color light_orange')
         
         sheet2.col(0).width = 4000
         sheet2.col(1).width = 4000
         sheet2.col(2).width = 5000
         sheet2.col(3).width = 4000
         
-        headers = ['工号', '姓名', '部门', '有无打卡记录']
+        sorted_dates = sorted(list(date_to_col.keys()))
+        
+        # 表头：前 4 列 + 24 天绝对日期的日部分 (例如 2026-06-16 -> 16)
+        headers = ['工号', '姓名', '部门', '有无打卡记录'] + [d.split('-')[-1] for d in sorted_dates]
+        
+        # 统一把新增日期列宽设置为紧凑的 1500
+        for c_idx in range(len(sorted_dates)):
+            sheet2.col(4 + c_idx).width = 1500
+            
         sheet2.row(0).height = 400
         sheet2.row(0).height_mismatch = True
         for c, h in enumerate(headers):
@@ -870,6 +904,23 @@ def merge_attendance_files():
             sheet2.write(r, 1, emp.name, data_style)
             sheet2.write(r, 2, emp.dept, data_style)
             sheet2.write(r, 3, status, status_style)
+            
+            # 写入每日工作小时数和高亮警示
+            for c_idx, dt_str in enumerate(sorted_dates):
+                col_num = date_to_col.get(dt_str)
+                times = emp.punches[col_num] if col_num else set()
+                
+                # 时长计算
+                val = calc_work_hours(times)
+                
+                # 状态判定：1 <= 打卡次数 <= 3 的人属于漏打卡，需要高亮核查
+                cnt = len(times)
+                if 1 <= cnt <= 3:
+                    cell_style = warn_style
+                else:
+                    cell_style = data_style
+                    
+                sheet2.write(r, 4 + c_idx, val, cell_style)
             
         # 流式保存为 Base64
         output = io.BytesIO()
