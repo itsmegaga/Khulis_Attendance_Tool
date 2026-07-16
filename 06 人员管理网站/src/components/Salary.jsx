@@ -1291,6 +1291,377 @@ export default function Salary({
   };
 
   // ==========================================
+  // Freelancer 自动薪酬核算业务函数集
+  // ==========================================
+  const processFreeAttendanceFile = async (file) => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        
+        let wsAtt = null;
+        workbook.worksheets.forEach(sheet => {
+          if (sheet.name.includes('Attendence') || sheet.name.includes('考勤')) {
+            wsAtt = sheet;
+          }
+        });
+        if (!wsAtt) wsAtt = workbook.worksheets[0];
+        
+        const attMap = {};
+        wsAtt.eachRow((row, rowNumber) => {
+          if (rowNumber < 3) return;
+          const iqama = row.getCell(5).value;
+          if (!iqama) return;
+          
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          const actualH = Number(row.getCell(39).value) || 0;
+          const normalH = Number(row.getCell(44).value) || 10;
+          const absentDays = Number(row.getCell(47).value) || 0;
+          const leaveDays = Number(row.getCell(48).value) || 0;
+          
+          const daysDetail = [];
+          for (let c = 8; c <= 38; c++) {
+            daysDetail.push(row.getCell(c).value);
+          }
+          
+          attMap[iqamaStr] = {
+            actualH,
+            normalH,
+            absentDays,
+            leaveDays,
+            daysDetail
+          };
+        });
+        
+        const workDaysVal = Number(freeWorkDays) || 26;
+        const updatedEmployees = employeeData.map(emp => {
+          if (emp.type !== 'Freelancer') return emp;
+          const iqamaKey = String(emp.iqama).trim();
+          const att = attMap[iqamaKey] || {
+            actualH: workDaysVal * emp.normal_h,
+            normalH: emp.normal_h,
+            absentDays: 0,
+            leaveDays: 0,
+            daysDetail: []
+          };
+          
+          const H = emp.normal_h;
+          const S = workDaysVal * H;
+          const ActualH = att.actualH;
+          const OT = ActualH - S;
+          
+          const rateOt = (emp.basic + emp.performance) / S;
+          const otPay = Math.round(rateOt * OT * 100) / 100;
+          const totalSalary = emp.basic + emp.performance + emp.housing + emp.food + emp.other;
+          
+          const absDed = Math.round((((att.absentDays / workDaysVal) * emp.food) + ((att.leaveDays / workDaysVal) * (emp.housing + emp.food))) * 100) / 100;
+          const netPay = Math.round((totalSalary + (emp.backpay || 0) + (emp.bonus || 0) + otPay - absDed) * 100) / 100;
+          
+          return {
+            ...emp,
+            should_h: S,
+            actual_h: ActualH,
+            ot_h: OT,
+            ot_payment: otPay,
+            total_salary: totalSalary,
+            abs_deduction: absDed,
+            net_pay: netPay,
+            absent_days: att.absentDays,
+            leave_days: att.leaveDays,
+            days_detail: att.daysDetail
+          };
+        });
+        
+        setEmployeeData(updatedEmployees);
+        setIsFreeSettleView(true);
+        addToast('📅 Freelancer 考勤表成功解析！工资测算自动核算完成。', 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    } catch (err) {
+      alert("考勤解析失败: " + err.message);
+    }
+  };
+
+  const processFreeAdjustFile = async (file) => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        const ws = workbook.worksheets[0];
+        
+        const adjustMap = {};
+        ws.eachRow((row, rowNumber) => {
+          if (rowNumber < 4) return;
+          const iqama = row.getCell(3).value;
+          const amount = Number(row.getCell(4).value) || 0;
+          const reason = row.getCell(5).value || '';
+          
+          if (!iqama) return;
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          adjustMap[iqamaStr] = { amount, reason: String(reason).trim() };
+        });
+        
+        let matchCount = 0;
+        const updated = employeeData.map(emp => {
+          if (emp.type !== 'Freelancer') return emp;
+          const iqamaKey = String(emp.iqama).trim();
+          if (adjustMap[iqamaKey]) {
+            matchCount++;
+            const adj = adjustMap[iqamaKey];
+            const newBackpay = adj.amount;
+            const totalSalary = emp.basic + emp.performance + emp.housing + emp.food + emp.other;
+            const netPay = Math.round((totalSalary + newBackpay + (emp.bonus || 0) + (emp.ot_payment || 0) - (emp.abs_deduction || 0)) * 100) / 100;
+            
+            return {
+              ...emp,
+              backpay: newBackpay,
+              remark: adj.reason || emp.remark || '',
+              net_pay: netPay
+            };
+          }
+          return emp;
+        });
+        
+        setEmployeeData(updated);
+        addToast(`📤 导入调整明细成功！共匹配并回填 ${matchCount} 名 Freelancer。请预览并保存。`, 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    } catch (err) {
+      alert("调整明细解析失败: " + err.message);
+    }
+  };
+
+  const archiveFreeCurrentMonth = () => {
+    if (!isFreeSettleView || isFreeHistoricalView) return;
+    
+    const defaultName = "2026年6月";
+    const monthName = window.prompt("📝 请输入本期 Freelancer 算薪存档的月份名称：", defaultName);
+    if (!monthName || !monthName.trim()) return;
+    
+    const cachedArchives = localStorage.getItem('gepec_freelancer_archives');
+    let archiveObj = cachedArchives ? JSON.parse(cachedArchives) : {};
+    
+    archiveObj[monthName.trim()] = {
+      work_days: Number(freeWorkDays) || 26,
+      employees: employeeData
+    };
+    
+    localStorage.setItem('gepec_freelancer_archives', JSON.stringify(archiveObj));
+    
+    const newList = Object.keys(archiveObj).sort().reverse();
+    setFreeArchivesList(newList);
+    setSelectedFreeArchive(monthName.trim());
+    
+    setIsFreeHistoricalView(true);
+    setIsFreeSettleView(true);
+    addToast(`🔒 Freelancer 薪资账单已归档为 【${monthName.trim()}】！`, 'success');
+  };
+
+  const handleFreeArchiveSwitch = (e) => {
+    const val = e.target.value;
+    setSelectedFreeArchive(val);
+    
+    if (val === 'current') {
+      setIsFreeHistoricalView(false);
+      setIsFreeSettleView(false);
+      setFreeAttendanceFileName('');
+      setFreeAttendanceFileSelected(null);
+      setFreeAdjustFileName('');
+      
+      const cached = localStorage.getItem('gepec_salary_calc_db');
+      if (cached) {
+        setEmployeeData(JSON.parse(cached));
+      } else {
+        setEmployeeData(getInitialDb());
+      }
+    } else {
+      const cachedArchives = localStorage.getItem('gepec_freelancer_archives');
+      if (cachedArchives) {
+        const archiveObj = JSON.parse(cachedArchives);
+        const data = archiveObj[val];
+        if (data) {
+          setEmployeeData(data.employees);
+          setFreeWorkDays(data.work_days);
+          setIsFreeHistoricalView(true);
+          setIsFreeSettleView(true);
+          addToast(`已成功载入只读历史 Freelancer 月份：${val}`, 'info');
+        }
+      }
+    }
+  };
+
+  const handleResetFreeCalculation = () => {
+    setSelectedFreeArchive('current');
+    setIsFreeHistoricalView(false);
+    setIsFreeSettleView(false);
+    setFreeAttendanceFileName('');
+    setFreeAttendanceFileSelected(null);
+    setFreeAdjustFileName('');
+    
+    const cached = localStorage.getItem('gepec_salary_calc_db');
+    if (cached) {
+      setEmployeeData(JSON.parse(cached));
+    } else {
+      setEmployeeData(getInitialDb());
+    }
+  };
+
+  const handleFreeCalculatorExport = async () => {
+    if (filteredFreeEmployees.length === 0) {
+      addToast('⚠️ 当前无数据可导出！', 'warning');
+      return;
+    }
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const wsAtt = workbook.addWorksheet('Attendence_Summary');
+      wsAtt.views = [{ showGridLines: true }];
+      
+      const datesSeq = [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+      const attHeaders = [
+        "SN.", "Dept.", "Name", "Position", "IQAMA", "Time Sheet Situation", "Type",
+        ...datesSeq,
+        "Actual\nWork Hours", "Adjust Hours", "Should\nWork\nHours", "Overtime Hours", 
+        "Normal\nWork Days", "Normal\nWork Hours", "Ramadan Work Day", "Ramadan Work Hours", 
+        "Absent \nDays", "Leave Days", "Pubilc Days", "出勤率", "Team（6.21）", "Remark"
+      ];
+      wsAtt.addRow(attHeaders);
+      
+      filteredFreeEmployees.forEach((emp, i) => {
+        const detail = emp.days_detail || Array(31).fill("");
+        wsAtt.addRow([
+          i + 1,
+          "KSA",
+          emp.name,
+          emp.position,
+          emp.iqama ? Number(emp.iqama) || emp.iqama : "",
+          "Active",
+          emp.type || "Freelancer",
+          ...detail,
+          emp.actual_h || 0,
+          0,
+          emp.should_h || 0,
+          emp.ot_h || 0,
+          freeWorkDays,
+          emp.normal_h || 10,
+          "",
+          "",
+          emp.absent_days || 0,
+          emp.leave_days || 0,
+          "",
+          "",
+          "",
+          emp.remark || ""
+        ]);
+      });
+      
+      const wsSal = workbook.addWorksheet('Salary_Calculation');
+      wsSal.views = [{ showGridLines: true }];
+      
+      const salHeaders = [
+        "序号\n(SN.)", "用工性质\n(Type)", "姓名\n(Name)", "职位\n(Position)", "居留证\n(Iqama No)",
+        "合同正班\n工时\n(Hrs)", "基本工资\n(Basic SAR)", "绩效工资\n(Perf. SAR)", "住房补贴\n(Housing SAR)", "伙食补贴\n(Food SAR)", "其他补贴\n(Other SAR)", "应发总工资\n(Total SAR)",
+        "正班天数\n(Days)", "实际上班\n总工时\n(Actual Hrs)", "正班标准\n总工时\n(Should Hrs)", "加班工时\n(OT Hrs)", "加班费\n(OT Pay SAR)", "补发/扣除\n(Adjust SAR)",
+        "旷工扣除\n(Absent SAR)", "实发净薪\n(Net Pay SAR)", "签名\n(Signature)", "备注\n(Remark)"
+      ];
+      wsSal.addRow(salHeaders);
+      
+      filteredFreeEmployees.forEach((emp, i) => {
+        wsSal.addRow([
+          i + 1,
+          emp.type || "Freelancer",
+          emp.name,
+          emp.position,
+          emp.iqama ? Number(emp.iqama) || emp.iqama : "",
+          emp.normal_h || 10,
+          emp.basic || 0,
+          emp.performance || 0,
+          emp.housing || 0,
+          emp.food || 0,
+          emp.other || 0,
+          emp.total_salary || 0,
+          freeWorkDays,
+          emp.actual_h || 0,
+          emp.should_h || 0,
+          emp.ot_h || 0,
+          emp.ot_payment || 0,
+          emp.backpay || 0,
+          emp.abs_deduction || 0,
+          emp.net_pay || 0,
+          "",
+          emp.remark || ""
+        ]);
+      });
+      
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `Freelancer_算薪核算表_${freeWorkDays}天_${new Date().toISOString().slice(0, 7)}.xlsx`;
+      link.click();
+      
+      addToast('📤 Freelancer 计算表导出成功！', 'success');
+    } catch (err) {
+      alert("导出工资表失败: " + err.message);
+    }
+  };
+
+  const onFreeAttendanceDragOver = (e) => e.preventDefault();
+  const onFreeAttendanceDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      setFreeAttendanceFileName(file.name);
+      setFreeAttendanceFileSelected(file);
+      await processFreeAttendanceFile(file);
+    }
+  };
+
+  const handleFreeAttendanceFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setFreeAttendanceFileName(file.name);
+      setFreeAttendanceFileSelected(file);
+      await processFreeAttendanceFile(file);
+    }
+  };
+
+  const onFreeAdjustDragOver = (e) => e.preventDefault();
+  const onFreeAdjustDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      setFreeAdjustFileName(file.name);
+      await processFreeAdjustFile(file);
+    }
+  };
+
+  const handleFreeAdjustFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setFreeAdjustFileName(file.name);
+      await processFreeAdjustFile(file);
+    }
+  };
+
+  // ==========================================
   // 前端 Excel 联动计算公式无损导出 (GPEC Excel 导出)
   // ==========================================
   const handleCalculatorExport = async () => {
