@@ -35,6 +35,58 @@ import defaultDb from '../assets/gpec_salary_db.json';
 const PAYMENT_TYPES = ['Company IQAMA', 'Freelancer', 'Cash'];
 const COLORS = ['#0284c7', '#f97316', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#3b82f6'];
 
+// 4家分包商合同工种及单价默认设置
+const DEFAULT_SUBCONTRACTOR_RATES = {
+  YRC: {
+    "Foreman": 21,
+    "Labor": 12.5,
+    "Surveyor": 30,
+    "Installer": 18,
+    "Steel Fixer": 16,
+    "Carpenter": 16,
+    "Mason": 16,
+    "Painter": 16,
+    "Rigger": 17,
+    "Electrician": 17
+  },
+  INDEX: {
+    "Foreman": 21,
+    "Labor": 12.4,
+    "Surveyor": 26,
+    "Installer": 16,
+    "Steel Fixer": 15.5,
+    "Carpenter": 16,
+    "Mason": 16,
+    "Painter": 16,
+    "Rigger": 16.5,
+    "Electrician": 16
+  },
+  MJC: {
+    "Foreman": 21,
+    "Labor": 12.4,
+    "Surveyor": 26,
+    "Installer": 16,
+    "Steel Fixer": 16,
+    "Carpenter": 16,
+    "Mason": 16,
+    "Painter": 16,
+    "Rigger": 16.5,
+    "Electrician": 16
+  },
+  MAED: {
+    "Foreman": 22,
+    "Labor": 12.4,
+    "Surveyor": 26,
+    "Installer": 18,
+    "Steel Fixer": 15.5,
+    "Carpenter": 16,
+    "Mason": 16,
+    "Painter": 16,
+    "Rigger": 21,
+    "Electrician": 16.5
+  }
+};
+
 export default function Salary({ 
   personnelList, 
   salaryList, 
@@ -70,6 +122,39 @@ export default function Salary({
   const [attendanceFileName, setAttendanceFileName] = useState('');
   const [attendanceFileSelected, setAttendanceFileSelected] = useState(null);
   const [adjustFileName, setAdjustFileName] = useState('');
+
+  // ==========================================
+  // 劳务分包商自动薪酬核算 States & Effects
+  // ==========================================
+  const [subRates, setSubRates] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_subcontractor_rates');
+      return cached ? JSON.parse(cached) : DEFAULT_SUBCONTRACTOR_RATES;
+    } catch (e) {
+      console.error(e);
+      return DEFAULT_SUBCONTRACTOR_RATES;
+    }
+  });
+
+  const [selectedSub, setSelectedSub] = useState('YRC'); // 'YRC' | 'INDEX' | 'MJC' | 'MAED'
+  const [subSettleMonth, setSubSettleMonth] = useState(() => {
+    return new Date().toISOString().slice(0, 7);
+  });
+  const [subCalcEmployees, setSubCalcEmployees] = useState([]);
+  const [subAttendanceFileName, setSubAttendanceFileName] = useState('');
+  const [showRatesConfig, setShowRatesConfig] = useState(false);
+  const [subSearchQuery, setSubSearchQuery] = useState('');
+
+  const [subArchivesList, setSubArchivesList] = useState(() => {
+    try {
+      const cached = localStorage.getItem('gepec_subcontractor_archives');
+      return cached ? Object.keys(JSON.parse(cached)).sort().reverse() : [];
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  });
+  const [selectedSubArchive, setSelectedSubArchive] = useState('current');
 
   // 兼容不同 Vite 配置下 JSON 默认导出的辅助函数
   const getInitialDb = () => {
@@ -778,6 +863,396 @@ export default function Salary({
       updated.splice(idx, 1);
       updated.forEach((emp, i) => emp.no = i + 1);
       setEmployeeData(updated);
+    }
+  };
+
+  // ==========================================
+  // 劳务分包商算薪逻辑与函数集
+  // ==========================================
+  const handleSubRateChange = (sub, position, newRate) => {
+    const val = Number(newRate) || 0;
+    const updatedRates = { ...subRates };
+    updatedRates[sub] = { ...updatedRates[sub], [position]: val };
+    setSubRates(updatedRates);
+    
+    if (selectedSub === sub && subCalcEmployees.length > 0) {
+      const reCalculated = subCalcEmployees.map(emp => {
+        if (emp.position === position) {
+          return { ...emp, rate: val, amount: emp.totalHours * val };
+        }
+        return emp;
+      });
+      setSubCalcEmployees(reCalculated);
+    }
+  };
+  
+  const handleSaveSubRates = () => {
+    localStorage.setItem('gepec_subcontractor_rates', JSON.stringify(subRates));
+    addToast('💾 成功保存分包商合同工种单价配置！', 'success');
+  };
+  
+  const handleSubEmpCellChange = (index, field, val) => {
+    const updated = [...subCalcEmployees];
+    const emp = { ...updated[index] };
+    
+    if (field === 'rate') {
+      const rateNum = Number(val) || 0;
+      emp.rate = rateNum;
+      emp.amount = emp.totalHours * rateNum;
+    } else if (field === 'totalHours') {
+      const hoursNum = Number(val) || 0;
+      emp.totalHours = hoursNum;
+      emp.amount = hoursNum * emp.rate;
+    } else if (field === 'position') {
+      emp.position = val;
+      const currentRates = subRates[selectedSub] || {};
+      let newRate = currentRates[val] || 0;
+      if (newRate === 0) {
+        const valUpper = val.toUpperCase();
+        if (valUpper.includes('HELP') || valUpper.includes('LABO')) newRate = currentRates['Labor'] || 0;
+        else if (valUpper.includes('RIGG')) newRate = currentRates['Rigger'] || 0;
+        else if (valUpper.includes('FORE')) newRate = currentRates['Foreman'] || 0;
+      }
+      emp.rate = newRate;
+      emp.amount = emp.totalHours * newRate;
+    } else if (field === 'name') {
+      emp.name = val ? val.toUpperCase() : '';
+    } else {
+      emp[field] = val;
+    }
+    
+    updated[index] = emp;
+    setSubCalcEmployees(updated);
+  };
+
+  const handleDeleteSubEmployee = (idx) => {
+    if (window.confirm(`确认将该分包商人员 【${subCalcEmployees[idx].name || '未定义'}】 从本次核算中移出吗？`)) {
+      const updated = [...subCalcEmployees];
+      updated.splice(idx, 1);
+      updated.forEach((emp, i) => emp.no = i + 1);
+      setSubCalcEmployees(updated);
+    }
+  };
+
+  const handleAddSubEmployee = () => {
+    const currentRates = subRates[selectedSub] || {};
+    const nextNo = subCalcEmployees.length + 1;
+    const newEmp = {
+      no: nextNo,
+      name: 'NEW EMPLOYEE',
+      iqama: '',
+      position: 'Labor',
+      totalHours: 0,
+      rate: currentRates['Labor'] || 12.5,
+      amount: 0,
+      remark: ''
+    };
+    setSubCalcEmployees([...subCalcEmployees, newEmp]);
+  };
+
+  const processSubAttendanceFile = async (file) => {
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const buffer = e.target.result;
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(buffer);
+        
+        let ws = workbook.worksheets[0];
+        for (const sheet of workbook.worksheets) {
+          const nameUpper = sheet.name.toUpperCase();
+          if (nameUpper.includes('SUMMARY') || nameUpper.includes('工时')) {
+            ws = sheet;
+            break;
+          }
+        }
+
+        const list = [];
+        ws.eachRow((row, rowNumber) => {
+          if (rowNumber < 6) return;
+          
+          const name = row.getCell(2).value;
+          if (!name) return;
+          const nameStr = getCellValueAsString(row.getCell(2)).trim();
+          if (!nameStr || nameStr === 'Name' || nameStr.toUpperCase().includes('TOTAL')) return;
+          
+          const iqama = getCellValueAsString(row.getCell(3)).trim();
+          const rawPos = getCellValueAsString(row.getCell(4)).trim() || 'Labor';
+          
+          let totalHours = 0;
+          const col41Val = row.getCell(41).value;
+          if (typeof col41Val === 'number') {
+            totalHours = col41Val;
+          } else if (col41Val && typeof col41Val === 'object' && col41Val.result !== undefined) {
+            totalHours = Number(col41Val.result) || 0;
+          } else {
+            let sum = 0;
+            for (let c = 6; c <= 36; c++) {
+              const v = row.getCell(c).value;
+              if (typeof v === 'number') sum += v;
+            }
+            totalHours = sum;
+          }
+
+          let matchedRate = 0;
+          const currentRates = subRates[selectedSub] || {};
+          
+          const normalizedPos = rawPos.toUpperCase();
+          let rateFound = false;
+          for (const key of Object.keys(currentRates)) {
+            if (key.toUpperCase() === normalizedPos) {
+              matchedRate = currentRates[key];
+              rateFound = true;
+              break;
+            }
+          }
+
+          if (!rateFound) {
+            if (normalizedPos.includes('HELP') || normalizedPos.includes('LABO')) {
+              matchedRate = currentRates['Labor'] || 12;
+            } else if (normalizedPos.includes('RIGG')) {
+              matchedRate = currentRates['Rigger'] || 16;
+            } else if (normalizedPos.includes('FORE')) {
+              matchedRate = currentRates['Foreman'] || 21;
+            } else if (normalizedPos.includes('WELD') || normalizedPos.includes('STEEL')) {
+              matchedRate = currentRates['Steel Fixer'] || 16;
+            } else if (normalizedPos.includes('CARP')) {
+              matchedRate = currentRates['Carpenter'] || 16;
+            } else if (normalizedPos.includes('MASO')) {
+              matchedRate = currentRates['Mason'] || 16;
+            } else if (normalizedPos.includes('ELEC')) {
+              matchedRate = currentRates['Electrician'] || 16;
+            } else {
+              matchedRate = 0;
+            }
+          }
+
+          list.push({
+            no: list.length + 1,
+            name: nameStr.toUpperCase(),
+            iqama: iqama,
+            position: rawPos,
+            totalHours: totalHours,
+            rate: matchedRate,
+            amount: totalHours * matchedRate,
+            remark: ''
+          });
+        });
+
+        if (list.length === 0) {
+          addToast('⚠️ 未能解析到有效的工时明细，请确认 Excel 格式！', 'warning');
+        } else {
+          setSubCalcEmployees(list);
+          addToast(`🎉 成功解析并匹配了 ${list.length} 名分包商员工工时数据！`, 'success');
+        }
+      } catch (err) {
+        alert("解析分包商工时失败: " + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+  
+  const onSubAttendanceDragOver = (e) => e.preventDefault();
+  const onSubAttendanceDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      setSubAttendanceFileName(file.name);
+      await processSubAttendanceFile(file);
+    }
+  };
+  
+  const handleSubAttendanceFileSelect = async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setSubAttendanceFileName(file.name);
+      await processSubAttendanceFile(file);
+    }
+  };
+
+  const handleSaveSubArchive = () => {
+    if (subCalcEmployees.length === 0) {
+      addToast('⚠️ 当前无任何计算结果可保存！', 'warning');
+      return;
+    }
+    const archiveTitle = `${subSettleMonth}分包商(${selectedSub})工资`;
+    
+    try {
+      const cached = localStorage.getItem('gepec_subcontractor_archives');
+      const archives = cached ? JSON.parse(cached) : {};
+      
+      archives[archiveTitle] = {
+        month: subSettleMonth,
+        subName: selectedSub,
+        employees: subCalcEmployees,
+        savedAt: new Date().toLocaleString()
+      };
+      
+      localStorage.setItem('gepec_subcontractor_archives', JSON.stringify(archives));
+      
+      const newList = Object.keys(archives).sort().reverse();
+      setSubArchivesList(newList);
+      setSelectedSubArchive('current');
+      addToast(`💾 成功将本次 【${archiveTitle}】 算薪存档固定至系统中！`, 'success');
+    } catch (err) {
+      alert("保存存档失败: " + err.message);
+    }
+  };
+
+  const handleSelectSubArchiveChange = (archiveName) => {
+    setSelectedSubArchive(archiveName);
+    if (archiveName === 'current') {
+      setSubCalcEmployees([]);
+      setSubAttendanceFileName('');
+      addToast('🔄 已切换回当前的实时核算工作台！', 'info');
+      return;
+    }
+    
+    try {
+      const cached = localStorage.getItem('gepec_subcontractor_archives');
+      const archives = cached ? JSON.parse(cached) : {};
+      const selected = archives[archiveName];
+      if (selected) {
+        setSubCalcEmployees(selected.employees || []);
+        setSelectedSub(selected.subName || 'YRC');
+        setSubSettleMonth(selected.month || '');
+        addToast(`📁 成功调出历史归档数据：${archiveName}`, 'success');
+      }
+    } catch (err) {
+      alert("读取存档失败: " + err.message);
+    }
+  };
+
+  const handleDeleteSubArchive = (archiveName) => {
+    if (window.confirm(`确认删除该历史分包商薪酬存档 【${archiveName}】 吗？此操作无法撤销！`)) {
+      try {
+        const cached = localStorage.getItem('gepec_subcontractor_archives');
+        const archives = cached ? JSON.parse(cached) : {};
+        delete archives[archiveName];
+        
+        localStorage.setItem('gepec_subcontractor_archives', JSON.stringify(archives));
+        setSubArchivesList(Object.keys(archives).sort().reverse());
+        if (selectedSubArchive === archiveName) {
+          setSelectedSubArchive('current');
+          setSubCalcEmployees([]);
+        }
+        addToast('🗑️ 成功删除该历史存档！', 'success');
+      } catch (err) {
+        alert("删除存档失败: " + err.message);
+      }
+    }
+  };
+
+  const handleSubExport = async () => {
+    if (subCalcEmployees.length === 0) {
+      addToast('⚠️ 无数据可导出！', 'warning');
+      return;
+    }
+    
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const ws = workbook.addWorksheet(`${selectedSub}_Salary_${subSettleMonth}`);
+      ws.views = [{ showGridLines: true }];
+      
+      const headerFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      const borderStyle = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+      };
+      
+      const titleRow = ws.addRow([`Time Sheet Summary & Salary Calculation - Subcontractor: ${selectedSub} (${subSettleMonth})`]);
+      ws.mergeCells('A1:G1');
+      titleRow.getCell(1).font = { bold: true, size: 12 };
+      titleRow.height = 30;
+      titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+      
+      ws.addRow([]);
+      
+      const headers = ["序号 (SN.)", "姓名 (Name)", "居留证 (Iqama No)", "工种 (Position)", "总工作小时 (Total Hours)", "单价 (Rate SAR/hr)", "实发薪资 (Total Salary SAR)"];
+      const headerRow = ws.addRow(headers);
+      headerRow.height = 25;
+      headerRow.eachCell((cell) => {
+        cell.fill = headerFill;
+        cell.font = { bold: true, size: 10 };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = borderStyle;
+      });
+      
+      let totalHoursSum = 0;
+      let totalAmountSum = 0;
+      
+      subCalcEmployees.forEach((emp, i) => {
+        const row = ws.addRow([
+          i + 1,
+          emp.name,
+          emp.iqama,
+          emp.position,
+          emp.totalHours,
+          emp.rate,
+          emp.amount
+        ]);
+        
+        totalHoursSum += emp.totalHours;
+        totalAmountSum += emp.amount;
+        
+        row.getCell(1).alignment = { horizontal: 'center' };
+        row.getCell(2).alignment = { horizontal: 'left' };
+        row.getCell(3).alignment = { horizontal: 'center' };
+        row.getCell(4).alignment = { horizontal: 'left' };
+        row.getCell(5).alignment = { horizontal: 'right' };
+        row.getCell(6).alignment = { horizontal: 'right' };
+        row.getCell(7).alignment = { horizontal: 'right' };
+        
+        row.eachCell((cell) => {
+          cell.border = borderStyle;
+          cell.font = { size: 10 };
+        });
+      });
+      
+      const totalRow = ws.addRow([
+        "Total",
+        "",
+        "",
+        `总人数: ${subCalcEmployees.length}`,
+        totalHoursSum,
+        "",
+        totalAmountSum
+      ]);
+      totalRow.getCell(1).font = { bold: true };
+      totalRow.getCell(4).font = { bold: true };
+      totalRow.getCell(5).font = { bold: true };
+      totalRow.getCell(7).font = { bold: true };
+      
+      totalRow.getCell(5).alignment = { horizontal: 'right' };
+      totalRow.getCell(7).alignment = { horizontal: 'right' };
+      
+      totalRow.eachCell((cell) => {
+        cell.border = borderStyle;
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      });
+      
+      ws.columns = [
+        { width: 10 },
+        { width: 30 },
+        { width: 20 },
+        { width: 18 },
+        { width: 18 },
+        { width: 18 },
+        { width: 22 }
+      ];
+      
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${subSettleMonth}_分包商_${selectedSub}_工资结算表.xlsx`;
+      link.click();
+      
+      addToast('📤 分包商结算大表已成功导出！', 'success');
+    } catch (err) {
+      alert("导出 Excel 失败: " + err.message);
     }
   };
 
@@ -1538,6 +2013,14 @@ export default function Salary({
           <DollarSign size={16} />
           GPEC 自动薪酬核算
           {hasDbChanges && <span style={{ position: 'absolute', top: '-4px', right: '-4px', width: '8px', height: '8px', background: 'var(--color-danger, #b91c1c)', borderRadius: '50%' }}></span>}
+        </button>
+        <button 
+          className={`btn ${activeSubTab === 'subcontractor' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveSubTab('subcontractor')}
+          style={{ padding: '8px 16px', borderRadius: '8px' }}
+        >
+          <FileSpreadsheet size={16} />
+          劳务分包商自动核算
         </button>
       </div>
 
@@ -2451,6 +2934,365 @@ export default function Salary({
                 </button>
               </form>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==========================================
+          Tab 4: 劳务分包商自动薪酬核算系统视图 (新加模块)
+          ========================================== */}
+      {activeSubTab === 'subcontractor' && (
+        <div style={{ marginTop: '20px' }}>
+          
+          {/* 1. 分包商选择与大盘卡片 */}
+          <div className="stats-grid" style={{ marginBottom: '20px' }}>
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">当前选择分包商</div>
+                <div style={{ marginTop: '6px' }}>
+                  <select 
+                    className="filter-select"
+                    style={{ fontSize: '0.95rem', fontWeight: 700, padding: '5px 12px', height: '36px', width: '160px', color: 'var(--color-primary)' }}
+                    value={selectedSub}
+                    onChange={(e) => {
+                      setSelectedSub(e.target.value);
+                      if (selectedSubArchive === 'current') setSubCalcEmployees([]); // 切换分包商时，如果不是调历史，清空实时表格以防混淆
+                    }}
+                    disabled={selectedSubArchive !== 'current'}
+                  >
+                    <option value="YRC">劳务A标 (YRC)</option>
+                    <option value="INDEX">劳务B标 (INDEX)</option>
+                    <option value="MJC">劳务C标 (MJC)</option>
+                    <option value="MAED">劳务D标 (MAED)</option>
+                  </select>
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-primary)' }}>
+                <TableProperties size={22} />
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">结算账期月份</div>
+                <div style={{ marginTop: '6px' }}>
+                  <input 
+                    type="month"
+                    className="form-input"
+                    style={{ fontSize: '0.95rem', padding: '4px 12px', height: '36px', width: '160px', fontWeight: 600 }}
+                    value={subSettleMonth}
+                    onChange={(e) => setSubSettleMonth(e.target.value)}
+                    disabled={selectedSubArchive !== 'current'}
+                  />
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-success)' }}>
+                <RefreshCw size={22} />
+              </div>
+            </div>
+
+            <div className="card stat-card">
+              <div>
+                <div className="stat-title">核算汇总大盘 (总人数 / 总额)</div>
+                <div className="stat-value" style={{ color: 'var(--color-warning, #f59e0b)', fontSize: '1.25rem', marginTop: '6px' }}>
+                  {subCalcEmployees.length} 人 / {subCalcEmployees.reduce((sum, e) => sum + e.amount, 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} SAR
+                </div>
+              </div>
+              <div className="stat-icon-wrapper" style={{ backgroundColor: 'var(--color-warning, #f59e0b)' }}>
+                <DollarSign size={22} />
+              </div>
+            </div>
+          </div>
+
+          {/* 2. 单价配置折叠面板 */}
+          <div className="card" style={{ padding: '16px 20px', marginBottom: '20px' }}>
+            <div 
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+              onClick={() => setShowRatesConfig(!showRatesConfig)}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                <span>⚙️ 劳务分包商【{selectedSub}】合同工种单价配置</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>({showRatesConfig ? '点击折叠' : '点击展开修改'})</span>
+              </div>
+              <span style={{ fontSize: '1.1rem' }}>{showRatesConfig ? '▲' : '▼'}</span>
+            </div>
+
+            {showRatesConfig && (
+              <div style={{ marginTop: '16px', borderTop: '1px solid #f1f5f9', paddingTop: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '16px' }}>
+                  {Object.keys(subRates[selectedSub] || {}).map((position) => (
+                    <div key={position} className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{position} 单价 (SAR/hr)</label>
+                      <input 
+                        type="number"
+                        step="0.1"
+                        className="form-input"
+                        style={{ padding: '6px 12px', fontSize: '0.82rem', height: '32px' }}
+                        value={subRates[selectedSub][position]}
+                        onChange={(e) => handleSubRateChange(selectedSub, position, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="btn btn-primary" onClick={handleSaveSubRates} style={{ padding: '6px 16px', fontSize: '0.8rem' }}>
+                    保存此单价配置到系统
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. 拖拽上传考勤与归档操作栏 */}
+          <div className="grid-2-1" style={{ gap: '20px', marginBottom: '20px' }}>
+            {/* 拖拽上传卡片 */}
+            <div 
+              className="card"
+              style={{
+                padding: '24px',
+                border: '2px dashed var(--border-color)',
+                borderRadius: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                textAlign: 'center',
+                cursor: 'pointer',
+                backgroundColor: 'rgba(250, 250, 250, 0.4)',
+                minHeight: '140px',
+                position: 'relative',
+                transition: 'all 0.2s ease-in-out'
+              }}
+              onDragOver={onSubAttendanceDragOver}
+              onDrop={onSubAttendanceDrop}
+            >
+              <Upload size={32} style={{ color: 'var(--color-primary)', marginBottom: '10px' }} />
+              <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '6px' }}>
+                {subAttendanceFileName ? `📂 已加载工时表: ${subAttendanceFileName}` : `将分包商工时 Summary Excel 拖入此区域`}
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                或者点击此处选择文件上传 (系统将自动识别工种、匹配合同单价并重新算薪)
+              </div>
+              <input 
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={handleSubAttendanceFileSelect}
+                style={{ display: 'none' }}
+                id="sub-att-file-input"
+              />
+              <label htmlFor="sub-att-file-input" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, cursor: 'pointer' }}></label>
+            </div>
+
+            {/* 归档列表卡片 */}
+            <div className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.88rem', marginBottom: '10px' }}>📁 劳务分包历史账期归档</div>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+                  <select 
+                    className="filter-select"
+                    style={{ flex: 1, height: '36px', fontSize: '0.82rem' }}
+                    value={selectedSubArchive}
+                    onChange={(e) => handleSelectSubArchiveChange(e.target.value)}
+                  >
+                    <option value="current">当前实时核算工作台</option>
+                    {subArchivesList.map(archive => (
+                      <option key={archive} value={archive}>{archive}</option>
+                    ))}
+                  </select>
+                  {selectedSubArchive !== 'current' && (
+                    <button 
+                      className="btn btn-secondary" 
+                      onClick={() => handleDeleteSubArchive(selectedSubArchive)}
+                      style={{ padding: '0 12px', height: '36px', color: 'var(--color-danger, #ef4444)' }}
+                      title="删除当前选中的历史归档"
+                    >
+                      🗑️
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button 
+                  className="btn btn-primary"
+                  onClick={handleSaveSubArchive}
+                  style={{ flex: 1, padding: '8px 12px', fontSize: '0.78rem' }}
+                  disabled={subCalcEmployees.length === 0 || selectedSubArchive !== 'current'}
+                >
+                  💾 保存本次计算存档
+                </button>
+                <button 
+                  className="btn btn-secondary"
+                  onClick={handleSubExport}
+                  style={{ flex: 1, padding: '8px 12px', fontSize: '0.78rem' }}
+                  disabled={subCalcEmployees.length === 0}
+                >
+                  📤 导出分包商算薪表
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. 核算数据主表 */}
+          <div className="card" style={{ padding: '20px 24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                分包商工薪算薪表明细
+                {selectedSubArchive !== 'current' && (
+                  <span className="badge badge-warning" style={{ marginLeft: '8px', fontSize: '10px' }}>
+                    历史归档只读视图
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>🔍</span>
+                <input 
+                  type="text"
+                  placeholder="搜索姓名或居留证 (IQAMA)..."
+                  className="form-input"
+                  style={{ width: '220px', padding: '5px 12px', fontSize: '0.8rem', height: '30px' }}
+                  value={subSearchQuery}
+                  onChange={(e) => setSubSearchQuery(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="calc-table-wrapper" style={{ overflowX: 'auto', maxHeight: '500px' }}>
+              <table className="calc-table">
+                <thead>
+                  <tr>
+                    <th>序号</th>
+                    <th>姓名 (Name)</th>
+                    <th>居留证 (IQAMA No)</th>
+                    <th>工种 (Position)</th>
+                    <th>总工时 (Total Hours)</th>
+                    <th>单价 (Rate SAR/hr)</th>
+                    <th>计算工资总额 (SAR)</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {subCalcEmployees.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ padding: '40px', color: 'var(--text-muted)' }}>
+                        暂无数据。请先选择分包商，并在上方区域拖入或选择上传工时 Summary Excel 表！
+                      </td>
+                    </tr>
+                  ) : (
+                    subCalcEmployees
+                      .filter(emp => {
+                        const q = subSearchQuery.toUpperCase();
+                        return (emp.name || '').toUpperCase().includes(q) || (emp.iqama || '').includes(q);
+                      })
+                      .map((emp, idx) => {
+                        const absoluteIndex = emp.no - 1;
+                        const isUnrecognized = emp.rate === 0;
+                        
+                        return (
+                          <tr key={idx} className={isUnrecognized ? 'calc-freelancer-row' : ''}>
+                            <td>{emp.no}</td>
+                            <td>
+                              <input 
+                                type="text"
+                                className="calc-table-input calc-table-input-left"
+                                style={{ fontWeight: 600, width: '180px' }}
+                                value={emp.name}
+                                onChange={(e) => handleSubEmpCellChange(absoluteIndex, 'name', e.target.value)}
+                                disabled={selectedSubArchive !== 'current'}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="text"
+                                className="calc-table-input"
+                                style={{ width: '130px', fontFamily: 'monospace' }}
+                                value={emp.iqama}
+                                onChange={(e) => handleSubEmpCellChange(absoluteIndex, 'iqama', e.target.value)}
+                                disabled={selectedSubArchive !== 'current'}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="text"
+                                className="calc-table-input calc-table-input-left"
+                                style={{ width: '120px' }}
+                                value={emp.position}
+                                onChange={(e) => handleSubEmpCellChange(absoluteIndex, 'position', e.target.value)}
+                                disabled={selectedSubArchive !== 'current'}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number"
+                                className="calc-table-input"
+                                style={{ width: '80px', textAlign: 'right' }}
+                                value={emp.totalHours}
+                                onChange={(e) => handleSubEmpCellChange(absoluteIndex, 'totalHours', e.target.value)}
+                                disabled={selectedSubArchive !== 'current'}
+                              />
+                            </td>
+                            <td>
+                              <input 
+                                type="number"
+                                step="0.1"
+                                className="calc-table-input"
+                                style={{ 
+                                  width: '80px', 
+                                  textAlign: 'right', 
+                                  backgroundColor: isUnrecognized ? 'rgba(234, 179, 8, 0.15)' : 'transparent',
+                                  border: isUnrecognized ? '1px solid var(--color-warning)' : ''
+                                }}
+                                value={emp.rate}
+                                onChange={(e) => handleSubEmpCellChange(absoluteIndex, 'rate', e.target.value)}
+                                disabled={selectedSubArchive !== 'current'}
+                                title={isUnrecognized ? '未识别合同单价，请在此手动输入！' : ''}
+                              />
+                            </td>
+                            <td style={{ fontWeight: 700, color: 'var(--color-primary)', textAlign: 'right', paddingRight: '20px' }}>
+                              {emp.amount.toFixed(2)}
+                            </td>
+                            <td>
+                              <button 
+                                className="btn btn-secondary btn-sm"
+                                style={{ color: 'var(--color-danger, #ef4444)', border: 'none', background: 'none' }}
+                                onClick={() => handleDeleteSubEmployee(absoluteIndex)}
+                                disabled={selectedSubArchive !== 'current'}
+                              >
+                                🗑️ 移出
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                  )}
+                  {/* 合计行 */}
+                  {subCalcEmployees.length > 0 && (
+                    <tr className="calc-totals-tr">
+                      <td>-</td>
+                      <td style={{ textAlign: 'left' }}><strong>分包商总计 (Totals)</strong></td>
+                      <td>-</td>
+                      <td>-</td>
+                      <td style={{ textAlign: 'right', paddingRight: '20px' }}>
+                        <strong>{subCalcEmployees.reduce((sum, e) => sum + e.totalHours, 0).toFixed(1)} hrs</strong>
+                      </td>
+                      <td>-</td>
+                      <td style={{ textAlign: 'right', paddingRight: '20px', color: 'var(--color-primary)', fontWeight: 700 }}>
+                        {subCalcEmployees.reduce((sum, e) => sum + e.amount, 0).toFixed(2)} SAR
+                      </td>
+                      <td>-</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedSubArchive === 'current' && (
+              <div style={{ marginTop: '14px', display: 'flex', gap: '10px' }}>
+                <button className="btn btn-secondary" onClick={handleAddSubEmployee} style={{ padding: '6px 14px', fontSize: '0.78rem' }}>
+                  ➕ 新增分包商行
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
