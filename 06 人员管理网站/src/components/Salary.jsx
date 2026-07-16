@@ -748,7 +748,7 @@ export default function Salary({
         amount: Number(emp.net_pay) || 0,
         paymentType: emp.type || 'Company IQAMA',
         currency: 'SAR',
-        remark: emp.remark || ''
+        remark: ''
       }));
     if (typeof onSaveSalary === 'function') {
       onSaveSalary(salaryEntries);
@@ -1182,7 +1182,7 @@ export default function Salary({
         amount: Number(emp.amount) || 0,
         paymentType: selectedSub,
         currency: 'SAR',
-        remark: emp.remark || `分包商工时核算(${emp.position}): ${emp.totalHours} hrs * ${emp.rate} SAR/hr`
+        remark: ''
       }));
       if (typeof onSaveSalary === 'function') {
         onSaveSalary(salaryEntries);
@@ -3236,9 +3236,9 @@ export default function Salary({
           Tab 2: 薪酬明细台账视图 (保持原系统逻辑)
           ========================================== */}
       {activeSubTab === 'table' && (
-        <div className="grid-2-1">
-          {/* 左侧明细大表 */}
-          <div className="card">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* 通栏明细大表 */}
+          <div className="card" style={{ width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <select 
@@ -3356,9 +3356,10 @@ export default function Salary({
             </div>
           </div>
 
-          {/* 右侧：单条录入与 Excel 拖拽导入 */}
-          <div>
-            <div className="card" style={{ marginBottom: '24px' }}>
+          {/* 下方操作与导入区 */}
+          <div className="grid-2" style={{ gap: '20px' }}>
+            {/* Excel 批量导入薪酬 */}
+            <div className="card" style={{ marginBottom: 0 }}>
               <h3 style={{ marginBottom: '16px' }}>Excel 批量导入薪酬</h3>
               
               <div 
