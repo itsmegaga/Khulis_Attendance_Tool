@@ -971,6 +971,208 @@ def merge_attendance_files():
         }), 500
 
 
+@app.route('/api/verify_department', methods=['POST'])
+def verify_department_attendance():
+    logs = []
+    logs.append("🔍 启动部门考勤核对汇总引擎...")
+    try:
+        dept_file = request.files.get('dept_file')
+        summary_file = request.files.get('summary_file')
+        
+        if not dept_file or not summary_file:
+            return jsonify({"success": False, "error": "必须上传部门名单和汇总表两个文件。"}), 400
+            
+        logs.append("📂 接收到部门名单与考勤汇总表。开始解析部门名单人员...")
+        
+        # 1. 读入 部门名单.xlsx
+        dept_bytes = dept_file.read()
+        wb_dept = openpyxl.load_workbook(io.BytesIO(dept_bytes), data_only=True)
+        sheet_dept = wb_dept.active
+        
+        dept_emp_ids = set()
+        for r in range(2, sheet_dept.max_row + 1):
+            cell_val = sheet_dept.cell(row=r, column=2).value # Col 2 是 DeliID
+            if cell_val is not None:
+                try:
+                    emp_id = int(float(str(cell_val).strip()))
+                    dept_emp_ids.add(emp_id)
+                except:
+                    pass
+                    
+        logs.append(f"✅ 成功从部门名单【{sheet_dept.title}】中提取出 {len(dept_emp_ids)} 名员工工号。")
+        
+        # 2. 读入 汇总表.xls
+        summary_bytes = summary_file.read()
+        rb_summary = xlrd.open_workbook(file_contents=summary_bytes, formatting_info=True)
+        
+        sheet_cards_in = rb_summary.sheet_by_index(0)
+        sheet_stats_in = rb_summary.sheet_by_index(1)
+        
+        # 3. 使用 xlutils.copy 建立输出 workbook 并生成样式池
+        wb_out = xlutils.copy.copy(rb_summary)
+        
+        # 4. 扫描卡片块
+        card_blocks = []
+        r = 4
+        current_card = None
+        
+        while r < sheet_cards_in.nrows:
+            row_vals = sheet_cards_in.row_values(r)
+            is_emp_head = False
+            emp_id = None
+            emp_name = ""
+            
+            for col_idx in range(len(row_vals)):
+                val = str(row_vals[col_idx])
+                if '工号：' in val:
+                    is_emp_head = True
+                    if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
+                        try:
+                            emp_id = int(float(str(row_vals[col_idx + 1]).strip()))
+                        except:
+                            pass
+                if '姓名：' in val:
+                    if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
+                        emp_name = str(row_vals[col_idx + 1]).strip()
+                        
+            if is_emp_head:
+                if current_card:
+                    card_blocks.append((current_card['emp_id'], current_card['emp_name'], current_card['start_row'], r))
+                current_card = {'emp_id': emp_id, 'emp_name': emp_name, 'start_row': r}
+            r += 1
+            
+        if current_card:
+            card_blocks.append((current_card['emp_id'], current_card['emp_name'], current_card['start_row'], sheet_cards_in.nrows))
+            
+        # 5. 扫描原始统计表
+        stat_rows = []
+        for r_idx in range(1, sheet_stats_in.nrows):
+            row_vals = sheet_stats_in.row_values(r_idx)
+            try:
+                emp_id = int(float(str(row_vals[0]).strip()))
+                emp_name = str(row_vals[1]).strip()
+                stat_rows.append((emp_id, emp_name, r_idx))
+            except:
+                pass
+                
+        sheet0_out = wb_out.get_sheet(0)
+        sheet1_out = wb_out.get_sheet(1)
+        sheet2_out = wb_out.get_sheet(2)
+        
+        sheet0_out.name = "部门刷卡记录汇总表"
+        sheet1_out.name = "打卡统计汇总表"
+        sheet2_out.name = "部门名单"
+        
+        # 物理重排
+        wb_out._Workbook__worksheets = [sheet2_out, sheet0_out, sheet1_out]
+        
+        # 6. 写 部门名单 sheet
+        sheet2_out._Worksheet__rows.clear()
+        
+        border_thin = xlwt.easyxf('font: name 宋体, height 180; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center')
+        header_style = xlwt.easyxf('font: bold on, name 宋体, height 200; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center; pattern: pattern solid, fore_color gray25')
+        
+        # 复制列宽
+        for col_idx in range(sheet_dept.max_column):
+            col_letter = openpyxl.utils.get_column_letter(col_idx + 1)
+            col_dim = sheet_dept.column_dimensions.get(col_letter)
+            if col_dim and col_dim.width:
+                sheet2_out.col(col_idx).width = int(col_dim.width * 256)
+                
+        for r in range(1, sheet_dept.max_row + 1):
+            r_idx = r - 1
+            sheet2_out.row(r_idx).height = 300
+            sheet2_out.row(r_idx).height_mismatch = True
+            
+            style = header_style if r == 1 else border_thin
+            for c in range(1, sheet_dept.max_column + 1):
+                val = sheet_dept.cell(row=r, column=c).value
+                if val is None:
+                    val_write = ""
+                else:
+                    val_write = val
+                sheet2_out.write(r_idx, c - 1, val_write, style)
+                
+        # 7. 写卡片汇总表
+        sheet0_out._Worksheet__rows.clear()
+        
+        # 复制前 4 行表头
+        for r_head in range(4):
+            rowinfo = sheet_cards_in.rowinfo_map.get(r_head)
+            if rowinfo:
+                sheet0_out.row(r_head).height = rowinfo.height
+                sheet0_out.row(r_head).height_mismatch = True
+            for c in range(sheet_cards_in.ncols):
+                val = sheet_cards_in.cell_value(r_head, c)
+                style = global_style_list[sheet_cards_in.cell_xf_index(r_head, c)]
+                sheet0_out.write(r_head, c, val, style)
+                
+        curr_row = 4
+        for emp_id, emp_name, s_row, e_row in card_blocks:
+            if emp_id in dept_emp_ids:
+                for r_orig in range(s_row, e_row):
+                    rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
+                    if rowinfo:
+                        sheet0_out.row(curr_row).height = rowinfo.height
+                        sheet0_out.row(curr_row).height_mismatch = True
+                    for c in range(sheet_cards_in.ncols):
+                        val = sheet_cards_in.cell_value(r_orig, c)
+                        style = global_style_list[sheet_cards_in.cell_xf_index(r_orig, c)]
+                        sheet0_out.write(curr_row, c, val, style)
+                    curr_row += 1
+                    
+        # 8. 写统计汇总表
+        sheet1_out._Worksheet__rows.clear()
+        
+        # 表头
+        rowinfo = sheet_stats_in.rowinfo_map.get(0)
+        if rowinfo:
+            sheet1_out.row(0).height = rowinfo.height
+            sheet1_out.row(0).height_mismatch = True
+        for c in range(sheet_stats_in.ncols):
+            val = sheet_stats_in.cell_value(0, c)
+            style = global_style_list[sheet_stats_in.cell_xf_index(0, c)]
+            sheet1_out.write(0, c, val, style)
+            
+        curr_row_stat = 1
+        for emp_id, emp_name, r_orig in stat_rows:
+            if emp_id in dept_emp_ids:
+                rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
+                if rowinfo:
+                    sheet1_out.row(curr_row_stat).height = rowinfo.height
+                    sheet1_out.row(curr_row_stat).height_mismatch = True
+                for c in range(sheet_stats_in.ncols):
+                    val = sheet_stats_in.cell_value(r_orig, c)
+                    style = global_style_list[sheet_stats_in.cell_xf_index(r_orig, c)]
+                    sheet1_out.write(curr_row_stat, c, val, style)
+                curr_row_stat += 1
+                
+        # 9. 保存字节返回 Base64
+        output = io.BytesIO()
+        wb_out.save(output)
+        output.seek(0)
+        file_base64 = base64.b64encode(output.read()).decode('utf-8')
+        
+        logs.append(f"🎉 成功筛选合并！Sheet 1卡片共 {curr_row - 4} 行，Sheet 2统计共 {curr_row_stat - 1} 行。")
+        return jsonify({
+            "success": True,
+            "filename": f"部门考勤核对汇总表_{sheet_dept.title}.xls",
+            "file_data": file_base64,
+            "log": logs
+        })
+        
+    except Exception as e:
+        import traceback
+        err_msg = str(e)
+        tb = traceback.format_exc()
+        print(tb)
+        return jsonify({
+            "success": False,
+            "error": f"部门考勤核对合并失败: {err_msg}",
+            "log": logs
+        }), 500
+
+
 @app.route('/api/parse', methods=['POST'])
 def parse_single_file():
     logs = []
