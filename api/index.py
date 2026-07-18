@@ -64,10 +64,10 @@ def generate_swipe_times(hours):
     t1_min = 5 * 60 + random.randint(20, 40)
     # 2. AM end (12:20 ~ 12:40)
     t2_min = 12 * 60 + random.randint(20, 40)
-    # 3. PM start (13:20 ~ 13:40)
-    t3_min = 13 * 60 + random.randint(20, 40)
-    # 4. PM end: 18:00 + (hours - 8) hours + (20 ~ 40) mins
-    theory_end_min = 18 * 60 + int((hours - 8.0) * 60)
+    # 3. PM start (14:20 ~ 14:40)
+    t3_min = 14 * 60 + random.randint(20, 40)
+    # 4. PM end: 19:00 + (hours - 10) hours + (20 ~ 40) mins
+    theory_end_min = 19 * 60 + int((hours - 10.0) * 60)
     t4_min = theory_end_min + random.randint(20, 40)
     
     # Logic check: Ensure T4 is at least 15-30 minutes after T3
