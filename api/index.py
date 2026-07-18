@@ -557,22 +557,25 @@ def clean_swipe_times(val):
                 times.append(t)
     return times
 
+def is_name_compatible(name1, name2):
+    n1 = name1.strip().upper() if name1 else ""
+    n2 = name2.strip().upper() if name2 else ""
+    if not n1 or not n2:
+        return True
+    if n1 == n2:
+        return True
+    if n1 in n2 or n2 in n1:
+        return True
+    w1 = set(n1.split())
+    w2 = set(n2.split())
+    if w1 & w2:
+        return True
+    return False
+
 def find_merge_employee(active_list, temp_id, temp_name):
-    temp_name_clean = temp_name.strip().upper() if temp_name else ""
-    if temp_name_clean:
-        for emp in active_list:
-            if emp.emp_id == temp_id:
-                emp_name_clean = emp.name.strip().upper() if emp.name else ""
-                if emp_name_clean == temp_name_clean:
-                    return emp
-        for emp in active_list:
-            if emp.emp_id == temp_id:
-                emp_name_clean = emp.name.strip().upper() if emp.name else ""
-                if not emp_name_clean:
-                    return emp
-    else:
-        for emp in active_list:
-            if emp.emp_id == temp_id:
+    for emp in active_list:
+        if emp.emp_id == temp_id:
+            if is_name_compatible(emp.name, temp_name):
                 return emp
     return None
 

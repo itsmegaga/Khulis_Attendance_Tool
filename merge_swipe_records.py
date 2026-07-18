@@ -61,28 +61,26 @@ def clean_cell_times(val):
     return times
 
 # 寻找能够匹配的已有员工（工号相同且姓名相容）
+def is_name_compatible(name1, name2):
+    n1 = name1.strip().upper() if name1 else ""
+    n2 = name2.strip().upper() if name2 else ""
+    if not n1 or not n2:
+        return True
+    if n1 == n2:
+        return True
+    if n1 in n2 or n2 in n1:
+        return True
+    w1 = set(n1.split())
+    w2 = set(n2.split())
+    if w1 & w2:
+        return True
+    return False
+
 def find_matching_employee(active_list, temp_id, temp_name):
-    temp_name_clean = temp_name.strip().upper() if temp_name else ""
-    
-    # 优先匹配工号相同且非空姓名一致的员工
-    if temp_name_clean:
-        for emp in active_list:
-            if emp.emp_id == temp_id:
-                emp_name_clean = emp.name.strip().upper() if emp.name else ""
-                if emp_name_clean == temp_name_clean:
-                    return emp
-        # 其次匹配工号相同但目前姓名为空的员工
-        for emp in active_list:
-            if emp.emp_id == temp_id:
-                emp_name_clean = emp.name.strip().upper() if emp.name else ""
-                if not emp_name_clean:
-                    return emp
-    else:
-        # 如果新记录没有姓名，直接找第一个工号相同的已有员工合并
-        for emp in active_list:
-            if emp.emp_id == temp_id:
+    for emp in active_list:
+        if emp.emp_id == temp_id:
+            if is_name_compatible(emp.name, temp_name):
                 return emp
-                
     return None
 
 # 提取单个刷卡文件中的员工数据
