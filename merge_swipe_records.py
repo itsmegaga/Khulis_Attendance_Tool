@@ -192,7 +192,7 @@ def extract_employees(file_path):
         
     return employees
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 def calc_work_hours(times):
     if not times:
@@ -211,7 +211,15 @@ def calc_work_hours(times):
             t_mid_end = datetime.strptime(sorted_t[2], fmt)
             delta = (t_last - t_first) - (t_mid_end - t_mid_start)
         else:
+            # 2次或3次打卡
+            # 判断是否跨越中午休息时间 (12:00 ~ 15:00，3小时)
+            t_noon_start = datetime.strptime("12:00", fmt)
+            t_noon_end = datetime.strptime("15:00", fmt)
+            
             delta = t_last - t_first
+            if t_first < t_noon_start and t_last > t_noon_end:
+                seconds = max(0.0, delta.total_seconds() - 10800.0)
+                delta = timedelta(seconds=seconds)
             
         hours = delta.total_seconds() / 3600.0
         return round(hours, 2)
