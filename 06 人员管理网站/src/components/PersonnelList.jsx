@@ -96,6 +96,7 @@ export default function PersonnelList({
       { header: '姓名 (Name) *', key: 'name', width: 15 },
       { header: '职位 (Position)', key: 'position', width: 15 },
       { header: 'IQAMA (唯一匹配码) *', key: 'iqama', width: 25 },
+      { header: 'Deli ID', key: 'deliId', width: 15 },
       { header: '护照号 (Passport)', key: 'passport', width: 20 },
       { header: '国籍 (Nationality)', key: 'nationality', width: 15 },
       { header: '公司 (Company)', key: 'company', width: 20 },
@@ -124,6 +125,7 @@ export default function PersonnelList({
       name: '王小二',
       position: '工程师',
       iqama: 'IQAMA30001',
+      deliId: 'DL99281',
       passport: 'EE1234567',
       nationality: 'China',
       company: 'GEPEC',
@@ -200,20 +202,22 @@ export default function PersonnelList({
         const name = getCellValueAsString(row.getCell(1));
         const position = getCellValueAsString(row.getCell(2));
         const iqama = getCellValueAsString(row.getCell(3));
-        const passport = getCellValueAsString(row.getCell(4));
-        const nationality = getCellValueAsString(row.getCell(5));
-        const company = getCellValueAsString(row.getCell(6));
-        const department = getCellValueAsString(row.getCell(7));
-        const project = getCellValueAsString(row.getCell(8));
-        const entryDate = getCellValueAsString(row.getCell(9));
-        const onJobStatus = getCellValueAsString(row.getCell(10));
-        const onJobDescription = getCellValueAsString(row.getCell(11));
+        const deliId = getCellValueAsString(row.getCell(4));
+        const passport = getCellValueAsString(row.getCell(5));
+        const nationality = getCellValueAsString(row.getCell(6));
+        const company = getCellValueAsString(row.getCell(7));
+        const department = getCellValueAsString(row.getCell(8));
+        const project = getCellValueAsString(row.getCell(9));
+        const entryDate = getCellValueAsString(row.getCell(10));
+        const onJobStatus = getCellValueAsString(row.getCell(11));
+        const onJobDescription = getCellValueAsString(row.getCell(12));
 
         if (iqama && name) {
           importedPeople.push({
             name: name,
             position: position,
             iqama: iqama,
+            deliId: deliId,
             passport: passport,
             nationality: nationality,
             company: company,
@@ -257,6 +261,7 @@ export default function PersonnelList({
     name: '',
     position: '',
     iqama: '',
+    deliId: '',
     passport: '',
     nationality: '',
     company: '',
@@ -392,6 +397,7 @@ export default function PersonnelList({
       ...newPerson,
       iqama: newPerson.iqama.trim(),
       name: newPerson.name.trim(),
+      deliId: (newPerson.deliId || '').trim(),
       passport: newPerson.passport.trim()
     });
 
@@ -402,6 +408,7 @@ export default function PersonnelList({
       name: '',
       position: '',
       iqama: '',
+      deliId: '',
       passport: '',
       nationality: '',
       company: '',
@@ -423,6 +430,7 @@ export default function PersonnelList({
       { header: '姓名 (Name)', key: 'name', width: 15 },
       { header: '职位 (Position)', key: 'position', width: 15 },
       { header: 'IQAMA', key: 'iqama', width: 20 },
+      { header: 'Deli ID', key: 'deliId', width: 15 },
       { header: '护照号 (Passport)', key: 'passport', width: 20 },
       { header: '国籍 (Nationality)', key: 'nationality', width: 15 },
       { header: '公司 (Company)', key: 'company', width: 20 },
@@ -439,6 +447,7 @@ export default function PersonnelList({
         name: item.name || '',
         position: item.position || '',
         iqama: item.iqama || '',
+        deliId: item.deliId || '',
         passport: item.passport || '',
         nationality: item.nationality || '',
         company: item.company || '',
@@ -692,6 +701,9 @@ export default function PersonnelList({
                 <th onClick={() => handleSort('iqama')} style={{ cursor: 'pointer' }}>
                   IQAMA {sortField === 'iqama' ? (sortDirection === 'asc' ? '▲' : '▼') : ''}
                 </th>
+                <th onClick={() => handleSort('deliId')} style={{ cursor: 'pointer' }}>
+                  Deli ID {sortField === 'deliId' ? (sortDirection === 'asc' ? '▲' : '▼') : ''}
+                </th>
                 <th onClick={() => handleSort('passport')} style={{ cursor: 'pointer' }}>
                   护照号 {sortField === 'passport' ? (sortDirection === 'asc' ? '▲' : '▼') : ''}
                 </th>
@@ -720,7 +732,7 @@ export default function PersonnelList({
             <tbody>
               {filteredAndSortedList.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  <td colSpan="12" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
                     暂无符合过滤条件的人员数据
                   </td>
                 </tr>
@@ -796,6 +808,7 @@ export default function PersonnelList({
                       {renderCell('name')}
                       {renderCell('position')}
                       {renderCell('iqama')}
+                      {renderCell('deliId')}
                       {renderCell('passport')}
                       {renderCell('nationality')}
                       {renderCell('company')}
@@ -867,6 +880,18 @@ export default function PersonnelList({
                     value={newPerson.iqama}
                     onChange={(e) => setNewPerson({...newPerson, iqama: e.target.value})}
                     required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Deli ID</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="例如：DL10091"
+                    style={{ paddingLeft: '14px' }}
+                    value={newPerson.deliId || ''}
+                    onChange={(e) => setNewPerson({...newPerson, deliId: e.target.value})}
                   />
                 </div>
 

@@ -11,11 +11,11 @@ import MobilisationList from './components/MobilisationList';
 
 // 初始演示数据 Mock
 const MOCK_PERSONNEL = [
-  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: 'Admin', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
-  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: 'HSE', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
-  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: 'Civil', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
-  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: 'QAQC', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
-  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: 'Electrical', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
+  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', deliId: 'DL1001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: 'Admin', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
+  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', deliId: 'DL1002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: 'HSE', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
+  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', deliId: 'DL1003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: 'Civil', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
+  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', deliId: 'DL1004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: 'QAQC', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
+  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', deliId: 'DL1005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: 'Electrical', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
 ];
 
 const MOCK_SALARY = [
