@@ -14,7 +14,17 @@ export default function Login({ onLogin, isModal = false }) {
 
     // 加一个 600ms 的逼真微交互登录过渡延时，让按钮流光更具实感
     setTimeout(() => {
-      if (username === 'Admin' && password === 'GEPEC9988') {
+      const cleanedUser = username.trim().toLowerCase();
+      const cleanedPass = password.trim();
+
+      const accounts = {
+        'gaga': 'gaga99',
+        'ying': 'ying88',
+        'hua': 'hua77',
+        'wang': 'wang66'
+      };
+
+      if (accounts[cleanedUser] && accounts[cleanedUser] === cleanedPass) {
         onLogin();
       } else {
         setError('用户名或访问密码不正确');
