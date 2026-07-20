@@ -390,9 +390,12 @@ body {
 .table-container {
   width: 100%;
   overflow-x: auto;
+  max-height: 65vh; /* 纵向滚动最大高度限制，以支持表头固定 */
+  overflow-y: auto;
   border-radius: 6px;
   border: 1px solid var(--border-color);
   margin-top: 16px;
+  position: relative;
 }
 
 .data-table {
@@ -403,7 +406,10 @@ body {
 }
 
 .data-table th {
-  background-color: rgba(31, 28, 26, 0.02);
+  position: sticky;
+  top: 0;
+  z-index: 10; /* 表头基本悬浮层级 */
+  background-color: var(--bg-sidebar); /* 不透明的燕麦暖灰底色，防止纵向穿透重叠 */
   color: var(--text-secondary);
   font-weight: 600;
   padding: 12px 14px;
@@ -1324,4 +1330,35 @@ body {
   font-size: 11px;
   color: var(--text-muted);
   z-index: 2;
+}
+
+/* ==================== 数据表冻结窗格设计 (Sticky Columns) ==================== */
+
+/* 1. 姓名列横向冻结 */
+.data-table .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  box-shadow: 2px 0 5px rgba(31, 28, 26, 0.05); /* 轻盈的纵向投影分割线，极富品质 */
+}
+
+/* 2. 表头处的姓名列（同时进行纵向与横向固定，z-index 层级最高） */
+.data-table th.sticky-col {
+  z-index: 20 !important; /* 必须高于数据行 th 与普通 sticky-col td */
+  background-color: var(--bg-sidebar) !important; /* 使用与表头完全相同的燕麦灰不透明底 */
+}
+
+/* 3. 斑马线奇数行的姓名列背景填充，防止底层文字重叠穿透 */
+.table-striped tbody tr:nth-of-type(odd) td.sticky-col {
+  background-color: #f7f5f0 !important; /* 奇数行略带燕麦浅灰 */
+}
+
+/* 4. 偶数行的姓名列背景填充 */
+.table-striped tbody tr:nth-of-type(even) td.sticky-col {
+  background-color: #ffffff !important; /* 偶数行纯白 */
+}
+
+/* 5. 悬停 Hover 状态下的姓名列背景色联动 */
+.data-table tbody tr:hover td.sticky-col {
+  background-color: #f0ede6 !important; /* 完美的 hover 覆盖色 */
 }

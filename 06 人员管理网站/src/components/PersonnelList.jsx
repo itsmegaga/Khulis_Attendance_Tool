@@ -692,7 +692,11 @@ export default function PersonnelList({
           <table className="data-table table-striped">
             <thead>
               <tr>
-                <th onClick={() => handleSort('name')} style={{ cursor: 'pointer' }}>
+                <th 
+                  onClick={() => handleSort('name')} 
+                  className="sticky-col"
+                  style={{ cursor: 'pointer' }}
+                >
                   姓名 {sortField === 'name' ? (sortDirection === 'asc' ? '▲' : '▼') : ''}
                 </th>
                 <th onClick={() => handleSort('position')} style={{ cursor: 'pointer' }}>
@@ -743,10 +747,13 @@ export default function PersonnelList({
                   // 渲染单元格，双击即可行内编辑
                   const renderCell = (field, type = 'text', selectOptions = []) => {
                     const value = person[field];
+                    const isSticky = field === 'name';
+                    const cellClass = isSticky ? 'sticky-col' : '';
+
                     if (isEditing(field)) {
                       if (type === 'select') {
                         return (
-                          <td>
+                          <td className={cellClass}>
                             <select
                               className="cell-input"
                               value={editValue}
@@ -762,7 +769,7 @@ export default function PersonnelList({
                         );
                       }
                       return (
-                        <td>
+                        <td className={cellClass}>
                           <input
                             type={type}
                             className="cell-input"
@@ -783,7 +790,7 @@ export default function PersonnelList({
                     if (field === 'onJobStatus') {
                       return (
                         <td 
-                          className="editable-cell" 
+                          className={`editable-cell ${cellClass}`.trim()}
                           onDoubleClick={() => handleDoubleClick(person.iqama, field, value)}
                         >
                           <span className={`badge ${value === 'On' ? 'badge-on' : 'badge-off'}`}>
@@ -795,7 +802,7 @@ export default function PersonnelList({
 
                     return (
                       <td 
-                        className="editable-cell" 
+                        className={`editable-cell ${cellClass}`.trim()}
                         onDoubleClick={() => handleDoubleClick(person.iqama, field, value)}
                       >
                         {value || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>-</span>}
