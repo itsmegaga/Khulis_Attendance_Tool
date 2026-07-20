@@ -1363,3 +1363,24 @@ body {
 .data-table tbody tr:hover td.sticky-col {
   background-color: #f5f3ee !important; /* 悬浮状态色与原本一致 */
 }
+
+/* 6. 表格容器滚动条美化，并强制在所有系统和浏览器下常驻显示 */
+.table-container::-webkit-scrollbar {
+  height: 8px; /* 横向滚动条高度 */
+  width: 8px;  /* 纵向滚动条宽度 */
+}
+
+.table-container::-webkit-scrollbar-track {
+  background: #fbfbf9; /* 极浅暖白轨道 */
+  border-radius: 4px;
+}
+
+.table-container::-webkit-scrollbar-thumb {
+  background: #c2823a; /* 使用暖金橙色滑块，极富质感与可视度 */
+  border-radius: 4px;
+  border: 1px solid #fbfbf9;
+}
+
+.table-container::-webkit-scrollbar-thumb:hover {
+  background: #b94b32; /* 悬停时过渡到人文赤陶红褐色 */
+}

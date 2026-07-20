@@ -688,7 +688,7 @@ export default function PersonnelList({
 
       {/* 数据表格卡片 */}
       <div className="card" style={{ padding: '0px', overflow: 'hidden' }}>
-        <div className="table-container" style={{ margin: '0', borderRadius: '0', border: 'none' }}>
+        <div className="table-container" style={{ margin: '0', borderRadius: '0', border: 'none', overflowX: 'auto', overflowY: 'auto', maxHeight: '65vh', position: 'relative' }}>
           <table className="data-table table-striped">
             <thead>
               <tr>
