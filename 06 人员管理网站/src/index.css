@@ -400,6 +400,7 @@ body {
 
 .data-table {
   width: 100%;
+  min-width: 1300px; /* 设定最小宽度以触发横向平滑滚动条，解决无法横滑问题 */
   border-collapse: collapse;
   text-align: left;
   font-size: 13px;
@@ -409,7 +410,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 10; /* 表头基本悬浮层级 */
-  background-color: var(--bg-sidebar); /* 不透明的燕麦暖灰底色，防止纵向穿透重叠 */
+  background-color: #f5f3ee; /* 不透明的极淡灰底色，与原本样式高度一致且防止纵向文字穿透 */
   color: var(--text-secondary);
   font-weight: 600;
   padding: 12px 14px;
@@ -1339,26 +1340,26 @@ body {
   position: sticky;
   left: 0;
   z-index: 5;
-  box-shadow: 2px 0 5px rgba(31, 28, 26, 0.05); /* 轻盈的纵向投影分割线，极富品质 */
+  border-right: 1px solid var(--border-color) !important; /* 原生右侧细分割线，代替投影以保持与原样式完全一致 */
 }
 
-/* 2. 表头处的姓名列（同时进行纵向与横向固定，z-index 层级最高） */
+/* 2. 表头处的姓名列（同时进行纵向与横向固定，z-index 层级最高，背景使用与表头一致的极浅色） */
 .data-table th.sticky-col {
-  z-index: 20 !important; /* 必须高于数据行 th 与普通 sticky-col td */
-  background-color: var(--bg-sidebar) !important; /* 使用与表头完全相同的燕麦灰不透明底 */
+  z-index: 20 !important;
+  background-color: #f5f3ee !important; /* 使用和普通表头一致的极浅灰色，消除标注色 */
 }
 
-/* 3. 斑马线奇数行的姓名列背景填充，防止底层文字重叠穿透 */
+/* 3. 斑马线奇数行的姓名列背景填充（与普通列奇数斑马线底色完全一致，防止底层文字滚动穿透） */
 .table-striped tbody tr:nth-of-type(odd) td.sticky-col {
-  background-color: #f7f5f0 !important; /* 奇数行略带燕麦浅灰 */
+  background-color: #fbfbfa !important; /* 精准对齐普通奇数行原色，不添加任何标注颜色 */
 }
 
-/* 4. 偶数行的姓名列背景填充 */
+/* 4. 偶数行的姓名列背景填充（纯白） */
 .table-striped tbody tr:nth-of-type(even) td.sticky-col {
-  background-color: #ffffff !important; /* 偶数行纯白 */
+  background-color: #ffffff !important; /* 纯白偶数行原色 */
 }
 
 /* 5. 悬停 Hover 状态下的姓名列背景色联动 */
 .data-table tbody tr:hover td.sticky-col {
-  background-color: #f0ede6 !important; /* 完美的 hover 覆盖色 */
+  background-color: #f5f3ee !important; /* 悬浮状态色与原本一致 */
 }
