@@ -94,6 +94,7 @@ export default function Salary({
   onRequireLogin,
   onSaveSalary, 
   onDeleteSalary,
+  onDeleteMonthSalary,
   addToast
 }) {
   const [activeSubTab, setActiveSubTab] = useState('charts'); // 'charts' | 'table' | 'calculator'
@@ -3240,7 +3241,7 @@ export default function Salary({
           {/* 通栏明细大表 */}
           <div className="card" style={{ width: '100%', padding: '0px', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '20px 20px 0 20px', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <select 
                   className="filter-select"
                   value={filterMonth}
@@ -3262,6 +3263,42 @@ export default function Salary({
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
+
+                <button
+                  className="btn"
+                  onClick={() => {
+                    if (filterMonth === 'All') {
+                      addToast('请先选择一个具体的账期月份，以批量删除该月薪资数据！', 'warning');
+                      return;
+                    }
+                    if (!isLoggedIn) {
+                      onRequireLogin();
+                      return;
+                    }
+                    if (window.confirm(`⚠️ 安全警告：\n\n您确定要彻底清空账期 [${filterMonth}] 的所有已录入工资数据吗？\n此批量删除动作不可逆。清空后，您需要重新上传该账期的 Excel 明细以完成调整！`)) {
+                      onDeleteMonthSalary(filterMonth);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: filterMonth === 'All' ? 'rgba(31, 28, 26, 0.04)' : 'var(--color-danger, #b94b32)',
+                    color: filterMonth === 'All' ? 'var(--text-muted)' : '#ffffff',
+                    border: 'none',
+                    padding: '0 14px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: '500',
+                    cursor: filterMonth === 'All' ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    height: '36px',
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <Trash2 size={13} />
+                  {filterMonth === 'All' ? '删除当月薪资' : `删除 ${filterMonth} 薪资`}
+                  {!isLoggedIn && filterMonth !== 'All' && <span style={{ fontSize: '10px' }}>🔒</span>}
+                </button>
               </div>
 
               <input 

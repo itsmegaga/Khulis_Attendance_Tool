@@ -521,6 +521,25 @@ export default function App() {
     saveOperationLogs([auditLog, ...operationLogs]);
   };
 
+  // 7.2 批量删除指定月份/账期的全部薪酬
+  const handleDeleteMonthSalary = (month) => {
+    if (!checkAdminAuth()) return;
+    const targets = salaryList.filter(s => s.month === month);
+    const countBefore = targets.length;
+    if (countBefore === 0) {
+      addToast(`账期 ${month} 下没有任何已录入的薪资明细`, 'info');
+      return;
+    }
+
+    const newList = salaryList.filter(s => s.month !== month);
+    saveSalaryList(newList);
+
+    // 审计日志
+    const auditLog = createAuditLog(`薪酬管理：批量删除了整个账期 [${month}] 下的所有薪资数据（共 ${countBefore} 条记录）`, null, null);
+    saveOperationLogs([auditLog, ...operationLogs]);
+    addToast(`成功清空 [${month}] 账期共 ${countBefore} 条薪酬记录！`, 'success');
+  };
+
   // 8. 备份导出数据 (JSON 下载)
   const handleExportData = () => {
     const databaseBackup = {
@@ -642,6 +661,7 @@ export default function App() {
             onRequireLogin={() => setShowLoginModal(true)}
             onSaveSalary={handleSaveSalary}
             onDeleteSalary={handleDeleteSalary}
+            onDeleteMonthSalary={handleDeleteMonthSalary}
             addToast={addToast}
           />
         );
