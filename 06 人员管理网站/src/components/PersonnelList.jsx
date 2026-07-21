@@ -213,11 +213,24 @@ export default function PersonnelList({
         const onJobDescription = getCellValueAsString(row.getCell(12));
 
         if (iqama && name) {
+          let finalDeliId = deliId ? deliId.trim() : '';
+          if (!finalDeliId) {
+            const iqamaStr = iqama.trim();
+            const last6 = iqamaStr.slice(-6);
+            if (last6.length < 6) {
+              finalDeliId = 'DL' + last6;
+            } else if (last6[0] === '0') {
+              finalDeliId = 'DL' + iqamaStr.slice(-5);
+            } else {
+              finalDeliId = 'DL' + last6;
+            }
+          }
+
           importedPeople.push({
             name: name,
             position: position,
             iqama: iqama,
-            deliId: deliId,
+            deliId: finalDeliId,
             passport: passport,
             nationality: nationality,
             company: company,
@@ -374,6 +387,20 @@ export default function PersonnelList({
       }
     }
 
+    // Deli ID 自愈填充：若被删空，自动应用 IQAMA 规则生成
+    if (field === 'deliId' && !updatedValue) {
+      const targetIqama = iqama.trim();
+      const last6 = targetIqama.slice(-6);
+      if (last6.length < 6) {
+        updatedValue = 'DL' + last6;
+      } else if (last6[0] === '0') {
+        updatedValue = 'DL' + targetIqama.slice(-5);
+      } else {
+        updatedValue = 'DL' + last6;
+      }
+      addToast('Deli ID 不能为空，已自动根据 IQAMA 规则为您生成！', 'info');
+    }
+
     if (person[field] !== updatedValue) {
       onUpdatePersonnel(iqama, { [field]: updatedValue });
       addToast('数据修改已保存，并已记录日志', 'success');
@@ -393,11 +420,24 @@ export default function PersonnelList({
       return;
     }
 
+    const targetIqama = newPerson.iqama.trim();
+    let targetDeliId = (newPerson.deliId || '').trim();
+    if (!targetDeliId && targetIqama) {
+      const last6 = targetIqama.slice(-6);
+      if (last6.length < 6) {
+        targetDeliId = 'DL' + last6;
+      } else if (last6[0] === '0') {
+        targetDeliId = 'DL' + targetIqama.slice(-5);
+      } else {
+        targetDeliId = 'DL' + last6;
+      }
+    }
+
     onAddPersonnel({
       ...newPerson,
-      iqama: newPerson.iqama.trim(),
+      iqama: targetIqama,
       name: newPerson.name.trim(),
-      deliId: (newPerson.deliId || '').trim(),
+      deliId: targetDeliId,
       passport: newPerson.passport.trim()
     });
 

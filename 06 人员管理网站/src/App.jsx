@@ -77,10 +77,25 @@ export default function App() {
         }
 
         // 2. 自动校准当前项目为“福里斯”
-        const finalDesc = updatedPerson.onJobDescription || '';
         if (finalDesc === '7月12日周度盘点自动录入') {
           if (updatedPerson.project !== '福里斯') {
             updatedPerson.project = '福里斯';
+            personModified = true;
+          }
+        }
+
+        // 3. 历史数据自愈：对没有 Deli ID 的老数据根据 IQAMA 后 6/5 位规则生成填充
+        if (!updatedPerson.deliId) {
+          const iqamaStr = (updatedPerson.iqama || '').trim();
+          if (iqamaStr) {
+            const last6 = iqamaStr.slice(-6);
+            if (last6.length < 6) {
+              updatedPerson.deliId = 'DL' + last6;
+            } else if (last6[0] === '0') {
+              updatedPerson.deliId = 'DL' + iqamaStr.slice(-5);
+            } else {
+              updatedPerson.deliId = 'DL' + last6;
+            }
             personModified = true;
           }
         }
