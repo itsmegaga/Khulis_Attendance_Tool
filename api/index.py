@@ -691,40 +691,85 @@ def extract_employees_from_bytes(file_bytes, logs):
 def calc_work_hours(times):
     if not times:
         return ""
-    if len(times) == 1:
-        return "/"
     
-    sorted_t = sorted(list(times))
+    # 过滤出符合格式的有效时间，并进行排序
+    valid = sorted([t.strip() for t in times if re.match(r"^\d{1,2}:\d{2}$", t.strip())])
+    n = len(valid)
+    
+    if n == 0:
+        return ""
+    if n == 1:
+        return "/"
+        
     try:
-        # 将打卡时间点转换为分钟数以进行高精度的排班时间截断计算
         def to_minutes(t_str):
             parts = t_str.strip().split(':')
             return int(parts[0]) * 60 + int(parts[1])
             
-        m_first = to_minutes(sorted_t[0])
-        m_last = to_minutes(sorted_t[-1])
+        mins = [to_minutes(t) for t in valid]
         
-        # 首次打卡早于 6:00 (360分钟) 封顶到 6:00，不会多算
-        m_start = max(m_first, 6 * 60)
-        m_end = m_last
-        
-        # 1. 上午工作时间 (6:00 - 12:00)
-        m_am_start = m_start
-        m_am_end = min(12 * 60, m_end)
-        am_minutes = max(0, m_am_end - m_am_start) if m_am_start < 12 * 60 else 0
-        
-        # 2. 下午工作时间 (15:00 - 19:00)
-        m_pm_start = max(15 * 60, m_start)
-        m_pm_end = min(19 * 60, m_end)
-        pm_minutes = max(0, m_pm_end - m_pm_start) if m_pm_end > m_pm_start else 0
-        
-        # 3. 加班时间 (19:00 之后，直接用 末次打卡 - 19:00 计入)
-        ot_minutes = max(0, m_end - 19 * 60)
-        
-        # 合并各时段分钟数并转换为小时数
-        total_minutes = am_minutes + pm_minutes + ot_minutes
-        hours = total_minutes / 60.0
-        return round(hours, 2)
+        # 情况五：1 次打卡
+        if n == 1:
+            return "/"
+            
+        # 情况一：当天仅有 2 次打卡（首次 + 末次，无中间段）
+        elif n == 2:
+            m_first, m_last = mins[0], mins[1]
+            # 若末次打卡早于 15:00（下午班尚未开始），判定无效，显示 “/”
+            if m_last < 15 * 60:
+                return "/"
+                
+            # 工时 = 上午段 + 下午固定段(4小时) + 加班段
+            # 上午段 = 12:00 - max(首次打卡时间, 06:00)
+            m_am_start = max(m_first, 6 * 60)
+            am_minutes = max(0, 12 * 60 - m_am_start)
+            
+            # 下午固定段 = 4 小时 (240分钟)
+            pm_minutes = 4 * 60
+            
+            # 加班段 = max(末次打卡时间 - 19:00, 0)
+            ot_minutes = max(0, m_last - 19 * 60)
+            
+            total_minutes = am_minutes + pm_minutes + ot_minutes
+            return round(total_minutes / 60.0, 2)
+            
+        # 情况三 & 情况四：当天有 3 次打卡
+        elif n == 3:
+            t1, t2, t3 = mins[0], mins[1], mins[2]
+            
+            # 以 14:00 (840分钟) 作为分水岭区分
+            if t2 < 14 * 60:
+                # 情况三：AM上班 + AM下班 + PM上班（缺PM下班）-> 只算上午段工时
+                # AM段 = AM下班打卡时间(12点后打卡算12点) - AM上班打卡时间(6点前打卡算6点)
+                m_am_end = min(t2, 12 * 60)
+                m_am_start = max(t1, 6 * 60)
+                am_minutes = max(0, m_am_end - m_am_start)
+                return round(am_minutes / 60.0, 2)
+            else:
+                # 情况四：AM上班 + PM上班 + PM下班（缺AM下班）-> 只算下午段工时
+                # PM段 = PM下班打卡时间 - PM上班打卡时间(15点前打卡算15点)
+                m_pm_start = max(t2, 15 * 60)
+                pm_minutes = max(0, t3 - m_pm_start)
+                return round(pm_minutes / 60.0, 2)
+                
+        # 情况二：当天有 4 次及以上打卡
+        else:
+            # 取前两个作为 AM 段的边界，取最后两个作为 PM 段的边界
+            t1, t2 = mins[0], mins[1]
+            t3, t4 = mins[-2], mins[-1]
+            
+            # AM段 = AM下班打卡时间(12点后算12点) - AM上班打卡时间(6点前算6点)
+            m_am_end = min(t2, 12 * 60)
+            m_am_start = max(t1, 6 * 60)
+            am_minutes = max(0, m_am_end - m_am_start)
+            
+            # PM段 = PM下班打卡时间 - PM上班打卡时间(15点前算15点)
+            m_pm_start = max(t3, 15 * 60)
+            pm_minutes = max(0, t4 - m_pm_start)
+            
+            total_minutes = am_minutes + pm_minutes
+            return round(total_minutes / 60.0, 2)
+            
     except Exception as e:
         return "/"
 

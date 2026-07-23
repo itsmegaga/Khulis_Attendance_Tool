@@ -255,10 +255,11 @@ document.addEventListener("DOMContentLoaded", () => {
             return (h1 * 60 + m1) - (h2 * 60 + m2);
         });
 
-        if (valid.length === 0) {
+        const n = valid.length;
+        if (n === 0) {
             return "";
         }
-        if (valid.length === 1) {
+        if (n === 1) {
             return "/";
         }
 
@@ -268,30 +269,79 @@ document.addEventListener("DOMContentLoaded", () => {
                 return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
             };
 
-            const m_first = toMinutes(valid[0]);
-            const m_last = toMinutes(valid[valid.length - 1]);
+            const mins = valid.map(toMinutes);
 
-            // 首次打卡早于 6:00 (360分钟) 封顶到 6:00，不会多算
-            const m_start = Math.max(m_first, 6 * 60);
-            const m_end = m_last;
+            // 情况五：1次打卡
+            if (n === 1) {
+                return "/";
+            }
+            // 情况一：当天仅有 2 次打卡（首次 + 末次，无中间段）
+            else if (n === 2) {
+                const m_first = mins[0];
+                const m_last = mins[1];
+                // 若末次打卡早于 15:00，判定无效，显示 “/”
+                if (m_last < 15 * 60) {
+                    return "/";
+                }
 
-            // 1. 上午工作时间 (6:00 - 12:00)
-            const m_am_start = m_start;
-            const m_am_end = Math.min(12 * 60, m_end);
-            const am_minutes = (m_am_start < 12 * 60) ? Math.max(0, m_am_end - m_am_start) : 0;
+                // 工时 = 上午段 + 下午固定段(4小时) + 加班段
+                // 上午段 = 12:00 - max(首次打卡时间, 06:00)
+                const m_am_start = Math.max(m_first, 6 * 60);
+                const am_minutes = Math.max(0, 12 * 60 - m_am_start);
 
-            // 2. 下午工作时间 (15:00 - 19:00)
-            const m_pm_start = Math.max(15 * 60, m_start);
-            const m_pm_end = Math.min(19 * 60, m_end);
-            const pm_minutes = (m_pm_end > m_pm_start) ? Math.max(0, m_pm_end - m_pm_start) : 0;
+                // 下午固定段 = 4 小时 (240分钟)
+                const pm_minutes = 4 * 60;
 
-            // 3. 加班时间 (19:00 之后，直接用 末次打卡 - 19:00 计算)
-            const ot_minutes = Math.max(0, m_end - 19 * 60);
+                // 加班段 = max(末次打卡时间 - 19:00, 0)
+                const ot_minutes = Math.max(0, m_last - 19 * 60);
 
-            // 累加分钟并转换为小时数
-            const total_minutes = am_minutes + pm_minutes + ot_minutes;
-            const hours = total_minutes / 60.0;
-            return Math.round(hours * 100) / 100;
+                const total_minutes = am_minutes + pm_minutes + ot_minutes;
+                const hours = total_minutes / 60.0;
+                return Math.round(hours * 100) / 100;
+            }
+            // 情况三 & 情况四：当天有 3 次打卡
+            else if (n === 3) {
+                const t1 = mins[0];
+                const t2 = mins[1];
+                const t3 = mins[2];
+
+                // 以 14:00 (840分钟) 作为分水岭区分
+                if (t2 < 14 * 60) {
+                    // 情况三：AM上班 + AM下班 + PM上班（缺PM下班）-> 只算上午段
+                    // AM段 = AM下班打卡时间(12点后算12点) - AM上班打卡时间(6点前算6点)
+                    const m_am_end = Math.min(t2, 12 * 60);
+                    const m_am_start = Math.max(t1, 6 * 60);
+                    const am_minutes = Math.max(0, m_am_end - m_am_start);
+                    return Math.round((am_minutes / 60.0) * 100) / 100;
+                } else {
+                    // 情况四：AM上班 + PM上班 + PM下班（缺AM下班）-> 只算下午段
+                    // PM段 = PM下班打卡时间 - PM上班打卡时间(15点前算15点)
+                    const m_pm_start = Math.max(t2, 15 * 60);
+                    const pm_minutes = Math.max(0, t3 - m_pm_start);
+                    return Math.round((pm_minutes / 60.0) * 100) / 100;
+                }
+            }
+            // 情况二：当天有 4 次及以上打卡
+            else {
+                // 取前两个作为 AM 段的边界，取最后两个作为 PM 段的边界
+                const t1 = mins[0];
+                const t2 = mins[1];
+                const t3 = mins[mins.length - 2];
+                const t4 = mins[mins.length - 1];
+
+                // AM段 = AM下班打卡时间(12点后算12点) - AM上班打卡时间(6点前算6点)
+                const m_am_end = Math.min(t2, 12 * 60);
+                const m_am_start = Math.max(t1, 6 * 60);
+                const am_minutes = Math.max(0, m_am_end - m_am_start);
+
+                // PM段 = PM下班打卡时间 - PM上班打卡时间(15点前算15点)
+                const m_pm_start = Math.max(t3, 15 * 60);
+                const pm_minutes = Math.max(0, t4 - m_pm_start);
+
+                const total_minutes = am_minutes + pm_minutes;
+                const hours = total_minutes / 60.0;
+                return Math.round(hours * 100) / 100;
+            }
         } catch (e) {
             return "/";
         }
