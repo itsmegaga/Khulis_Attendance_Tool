@@ -1159,45 +1159,36 @@ def verify_department_attendance():
         wb_dept = openpyxl.load_workbook(io.BytesIO(dept_bytes), data_only=True)
         
         dept_emp_ids = set()
-        dept_emp_names = set()
         scanned_sheets = []
         valid_sheets = []
         
-        # 遍历读取所有班组的 sheet 页面，以合并全部工号和姓名
+        # 遍历读取所有班组的 sheet 页面，以合并全部工号
         for sheet_name in wb_dept.sheetnames:
             sheet_dept_curr = wb_dept[sheet_name]
             
-            # 提取当前 sheet 页面中的所有有效数据（第二列是姓名/Name，第八列是工号/Deli ID）
-            sheet_has_data = False
+            # 提取当前 sheet 页面中的所有有效工号（第八列是工号/Deli ID）
+            sheet_emp_ids = []
             for r in range(2, sheet_dept_curr.max_row + 1):
-                name_val = sheet_dept_curr.cell(row=r, column=2).value
                 deli_val = sheet_dept_curr.cell(row=r, column=8).value
-                
-                name_str = str(name_val).strip() if name_val is not None else ""
-                emp_id = None
                 if deli_val is not None:
                     try:
                         emp_id = int(float(str(deli_val).strip()))
+                        sheet_emp_ids.append(emp_id)
                     except:
                         pass
-                
-                if name_str or emp_id is not None:
-                    sheet_has_data = True
-                    if name_str:
-                        dept_emp_names.add(name_str)
-                    if emp_id is not None:
-                        dept_emp_ids.add(emp_id)
             
-            # 如果该班组 sheet 没有提取到任何有效数据
+            # 如果该班组 sheet 没有提取到任何工号
             # 则不扫描此 sheet 且系统在处理日志中显式提示，不在对应的考勤表里去检索生成其考勤
-            if not sheet_has_data:
+            if len(sheet_emp_ids) == 0:
                 logs.append(f"ℹ️ 班组 Sheet【{sheet_name}】内容为空，已自动跳过，不为其生成刷卡记录。")
                 continue
                 
             scanned_sheets.append(sheet_name)
             valid_sheets.append(sheet_dept_curr)
+            for emp_id in sheet_emp_ids:
+                dept_emp_ids.add(emp_id)
                         
-        logs.append(f"✅ 成功从包含有效数据的 {len(scanned_sheets)} 个班组 Sheet【{', '.join(scanned_sheets)}】中合并去重提取出 {len(dept_emp_ids)} 名员工工号与 {len(dept_emp_names)} 名员工姓名。")
+        logs.append(f"✅ 成功从包含有效数据的 {len(scanned_sheets)} 个班组 Sheet【{', '.join(scanned_sheets)}】中合并去重提取出 {len(dept_emp_ids)} 名员工工号。")
         
         # 2. 读入 汇总表.xls
         summary_bytes = summary_file.read()
@@ -1351,7 +1342,7 @@ def verify_department_attendance():
         curr_row = 4
         # 使用工时最大化去重后的卡片列表
         for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
-            if (emp_id in dept_emp_ids) or (emp_name in dept_emp_names):
+            if emp_id in dept_emp_ids:
                 for r_orig in range(s_row, e_row):
                     rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
                     if rowinfo:
@@ -1389,7 +1380,7 @@ def verify_department_attendance():
         curr_row_stat = 1
         # 使用工时最大化去重后的统计列表
         for emp_id, (emp_name, r_orig, _) in unique_stat_rows.items():
-            if (emp_id in dept_emp_ids) or (emp_name in dept_emp_names):
+            if emp_id in dept_emp_ids:
                 rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
                 if rowinfo:
                     sheet1_out.row(curr_row_stat).height = rowinfo.height
