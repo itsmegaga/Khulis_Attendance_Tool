@@ -1287,13 +1287,9 @@ def verify_department_attendance():
                 wb_out = xlutils.copy.copy(rb_summary)
                 wb_out._Workbook__worksheets = []  # 清空默认的工作表实例，消除多余滚动条
                 
-                sheet2_out = wb_out.add_sheet("部门名单")
-                sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表")
-                sheet1_out = wb_out.add_sheet("打卡统计汇总表")
-                
-                sheet2_out.cell_overwrite_ok = True
-                sheet0_out.cell_overwrite_ok = True
-                sheet1_out.cell_overwrite_ok = True
+                sheet2_out = wb_out.add_sheet("部门名单", cell_overwrite_ok=True)
+                sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表", cell_overwrite_ok=True)
+                sheet1_out = wb_out.add_sheet("打卡统计汇总表", cell_overwrite_ok=True)
                 
                 # 1) 写入当前班组名单 (Sheet2)
                 # 复制列宽
