@@ -1291,6 +1291,10 @@ def verify_department_attendance():
                 sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表")
                 sheet1_out = wb_out.add_sheet("打卡统计汇总表")
                 
+                sheet2_out.cell_overwrite_ok = True
+                sheet0_out.cell_overwrite_ok = True
+                sheet1_out.cell_overwrite_ok = True
+                
                 # 1) 写入当前班组名单 (Sheet2)
                 # 复制列宽
                 for col_idx in range(sheet_dept_curr.max_column):
@@ -1323,7 +1327,7 @@ def verify_department_attendance():
                 sheet0_out.horz_split_pos = 4
                 sheet0_out.top_row_visible = 4
                 
-                # 复制前 4 行表头
+                # 复制前 4 行表头普通单元格
                 for r_head in range(4):
                     rowinfo = sheet_cards_in.rowinfo_map.get(r_head)
                     if rowinfo:
@@ -1334,20 +1338,37 @@ def verify_department_attendance():
                         style = global_style_list[sheet_cards_in.cell_xf_index(r_head, c)]
                         sheet0_out.write(r_head, c, val, style)
                         
+                # 复制并应用前 4 行表头中的合并单元格
+                for rlo, rhi, clo, chi in sheet_cards_in.merged_cells:
+                    if rlo < 4:
+                        val = sheet_cards_in.cell_value(rlo, clo)
+                        style = global_style_list[sheet_cards_in.cell_xf_index(rlo, clo)]
+                        sheet0_out.write_merge(rlo, rhi - 1, clo, chi - 1, val, style)
+                        
                 # 写入卡片数据 (仅写入当前班组的工号)
                 curr_row_card = 4
                 for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
                     if emp_id in sheet_emp_ids:
+                        # 写入该员工的 4 行卡片普通格子
                         for r_orig in range(s_row, e_row):
                             rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
                             if rowinfo:
-                                sheet0_out.row(curr_row_card).height = rowinfo.height
-                                sheet0_out.row(curr_row_card).height_mismatch = True
+                                sheet0_out.row(curr_row_card + (r_orig - s_row)).height = rowinfo.height
+                                sheet0_out.row(curr_row_card + (r_orig - s_row)).height_mismatch = True
                             for c in range(sheet_cards_in.ncols):
                                 val = sheet_cards_in.cell_value(r_orig, c)
                                 style = global_style_list[sheet_cards_in.cell_xf_index(r_orig, c)]
-                                sheet0_out.write(curr_row_card, c, val, style)
-                            curr_row_card += 1
+                                sheet0_out.write(curr_row_card + (r_orig - s_row), c, val, style)
+                        
+                        # 复制并应用当前卡片块内部的合并单元格
+                        offset = curr_row_card - s_row
+                        for rlo, rhi, clo, chi in sheet_cards_in.merged_cells:
+                            if s_row <= rlo < e_row:
+                                val = sheet_cards_in.cell_value(rlo, clo)
+                                style = global_style_list[sheet_cards_in.cell_xf_index(rlo, clo)]
+                                sheet0_out.write_merge(rlo + offset, rhi + offset - 1, clo, chi - 1, val, style)
+                                
+                        curr_row_card += (e_row - s_row)
                             
                 # 3) 写入统计汇总表 (Sheet1)
                 sheet1_out.col(0).width = 8 * 256
