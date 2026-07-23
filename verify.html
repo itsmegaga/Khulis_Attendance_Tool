@@ -25,7 +25,9 @@
                 <nav class="app-nav">
                     <a href="index.html" class="nav-link">✏️ 考勤核查生成</a>
                     <a href="merge.html" class="nav-link">🗂️ 多表合并汇总</a>
-                    <a href="verify.html" class="nav-link active">🔍 部门名单核对</a>
+                    <a href="verify.html" class="nav-link">🔍 部门名单核对</a>
+                    <a href="verify_hours.html" class="nav-link">📋 考勤工时核实</a>
+                    <a href="calc_hours.html" class="nav-link">⌛ 刷卡计算工时</a>
                 </nav>
             </div>
             <p class="subtitle">依据指定部门的人员名册，一键提取并生成部门专属的考勤细表</p>
@@ -87,6 +89,12 @@
                             <span class="file-name-preview" id="deptFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
                             <input type="file" id="fileDept" accept=".xlsx,.xls" style="display: none;">
                         </div>
+                        <!-- 新增：模板下载链接 -->
+                        <div style="text-align: center; margin-top: -8px; margin-bottom: 5px;">
+                            <a href="/api/download-dept-template" style="font-size: 0.8rem; color: var(--primary); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; transition: color 0.2s;" onmouseover="this.style.color='var(--primary-hover)'" onmouseout="this.style.color='var(--primary)'">
+                                ⬇️ 下载部门名单模板 (.xlsx)
+                            </a>
+                        </div>
 
                         <!-- 上传考勤汇总表 -->
                         <div class="upload-drag-area" id="dropZoneSummary" style="padding: 20px;">
@@ -99,7 +107,7 @@
                 </div>
 
                 <!-- 第二步：核对与下载 -->
-                <div class="step-box" id="step2">
+                <div class="step-box active" id="step2">
                     <div class="step-header">
                         <span class="step-num">2</span>
                         <h3>开始自动提取并打包汇总</h3>

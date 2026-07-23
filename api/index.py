@@ -106,6 +106,19 @@ def download_template():
         download_name='员工名单模板.xls'
     )
 
+@app.route('/api/download-dept-template')
+def download_dept_template():
+    assets_dir = os.path.join(os.path.dirname(__file__), 'assets')
+    template_path = os.path.join(assets_dir, 'template_department_list.xlsx')
+    if not os.path.exists(template_path):
+        return "Template file not found", 404
+    return send_file(
+        template_path,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name='部门名单核对模板.xlsx'
+    )
+
 @app.route('/api/generate', methods=['POST'])
 def generate_records():
     logs = []
@@ -683,30 +696,59 @@ def calc_work_hours(times):
     
     sorted_t = sorted(list(times))
     try:
-        fmt = "%H:%M"
-        t_first = datetime.strptime(sorted_t[0], fmt)
-        t_last = datetime.strptime(sorted_t[-1], fmt)
+        # 将打卡时间点转换为分钟数以进行高精度的排班时间截断计算
+        def to_minutes(t_str):
+            parts = t_str.strip().split(':')
+            return int(parts[0]) * 60 + int(parts[1])
+            
+        m_first = to_minutes(sorted_t[0])
+        m_last = to_minutes(sorted_t[-1])
         
-        if len(sorted_t) >= 4:
-            t_mid_start = datetime.strptime(sorted_t[1], fmt)
-            t_mid_end = datetime.strptime(sorted_t[2], fmt)
-            # 计算总工作时长 = (最晚 - 最早) - (第三次打卡 - 第二次打卡)
-            delta = (t_last - t_first) - (t_mid_end - t_mid_start)
-        else:
-            # 2次或3次打卡
-            # 判断是否跨越中午休息时间 (12:00 ~ 15:00，3小时)
-            t_noon_start = datetime.strptime("12:00", fmt)
-            t_noon_end = datetime.strptime("15:00", fmt)
-            
-            delta = t_last - t_first
-            if t_first < t_noon_start and t_last > t_noon_end:
-                seconds = max(0.0, delta.total_seconds() - 10800.0)
-                delta = timedelta(seconds=seconds)
-            
-        hours = delta.total_seconds() / 3600.0
+        # 首次打卡早于 6:00 (360分钟) 封顶到 6:00，不会多算
+        m_start = max(m_first, 6 * 60)
+        m_end = m_last
+        
+        # 1. 上午工作时间 (6:00 - 12:00)
+        m_am_start = m_start
+        m_am_end = min(12 * 60, m_end)
+        am_minutes = max(0, m_am_end - m_am_start) if m_am_start < 12 * 60 else 0
+        
+        # 2. 下午工作时间 (15:00 - 19:00)
+        m_pm_start = max(15 * 60, m_start)
+        m_pm_end = min(19 * 60, m_end)
+        pm_minutes = max(0, m_pm_end - m_pm_start) if m_pm_end > m_pm_start else 0
+        
+        # 3. 加班时间 (19:00 之后，直接用 末次打卡 - 19:00 计入)
+        ot_minutes = max(0, m_end - 19 * 60)
+        
+        # 合并各时段分钟数并转换为小时数
+        total_minutes = am_minutes + pm_minutes + ot_minutes
+        hours = total_minutes / 60.0
         return round(hours, 2)
     except Exception as e:
         return "/"
+
+def get_card_total_hours(sheet, s_row, e_row):
+    total_hours = 0.0
+    # 每天的打卡时间分别在 s_row + 2 和 s_row + 3 行
+    # 列从 1 开始（第 0 列通常是姓名或工号等卡片标识）
+    if e_row - s_row >= 4:
+        for c in range(1, sheet.ncols):
+            am_val = str(sheet.cell_value(s_row + 2, c)).strip()
+            pm_val = str(sheet.cell_value(s_row + 3, c)).strip()
+            
+            times = []
+            if am_val:
+                times.extend([t.strip() for t in am_val.split('\n') if t.strip()])
+            if pm_val:
+                times.extend([t.strip() for t in pm_val.split('\n') if t.strip()])
+            
+            times = sorted(list(set(times)))
+            if times:
+                h = calc_work_hours(times)
+                if isinstance(h, (int, float)):
+                    total_hours += h
+    return total_hours
 
 @app.route('/api/merge', methods=['POST'])
 def merge_attendance_files():
@@ -720,13 +762,15 @@ def merge_attendance_files():
         template_base64 = data.get("template_file")
         template_filename = data.get("template_filename", "Machine1.xls")
         raw_employees = data.get("employees", [])
+        year = int(data.get("year", 2026))
+        month = int(data.get("month", 7))
         
         if not template_base64:
             return jsonify({"success": False, "error": "缺少样式模板文件数据。"}), 400
         if not raw_employees:
             return jsonify({"success": False, "error": "未接收到待合并的员工打卡数据。"}), 400
             
-        logs.append(f"📂 接收到 {len(raw_employees)} 条员工解析记录。")
+        logs.append(f"📂 接收到 {len(raw_employees)} 条员工解析记录。目标考勤周期月份: {year}年{month}月。")
         
         first_file_bytes = base64.b64decode(template_base64)
         
@@ -737,12 +781,22 @@ def merge_attendance_files():
         
         # 建立绝对日期到列号 1 到 24 的映射
         start_date, end_date = parse_date_range(template_sheet)
+        if not start_date or not end_date:
+            # 模板没有提供考勤日期范围字段，退化为使用表单中提交的年份与月份
+            prev_year = year
+            prev_month = month - 1
+            if prev_month == 0:
+                prev_month = 12
+                prev_year = year - 1
+            start_date = datetime(prev_year, prev_month, 16)
+            end_date = datetime(year, month, 15)
+            logs.append(f"⚠️ 样式模板中未匹配到‘考勤日期’字段，已自动使用指定的计薪周期 {start_date.strftime('%Y-%m-%d')} ～ {end_date.strftime('%Y-%m-%d')}")
+            
         date_seq = []
-        if start_date and end_date:
-            curr = start_date
-            while curr <= end_date:
-                date_seq.append(curr)
-                curr += timedelta(days=1)
+        curr = start_date
+        while curr <= end_date:
+            date_seq.append(curr)
+            curr += timedelta(days=1)
                 
         date_to_col = {}
         header_row_vals = template_sheet.row_values(5)
@@ -790,11 +844,27 @@ def merge_attendance_files():
                 for dt_str, times in punch_data.items():
                     col_idx = date_to_col.get(dt_str)
                     if col_idx is not None:
+                        # 规范化新打卡时间点列表
+                        new_times = []
                         if isinstance(times, list):
-                            existing.punches[col_idx].update(times)
+                            for t in times:
+                                new_times.extend([item.strip() for item in str(t).split('\n') if item.strip()])
                         elif isinstance(times, str):
-                            ts = [t.strip() for t in times.split('\n') if t.strip()]
-                            existing.punches[col_idx].update(ts)
+                            new_times = [item.strip() for item in times.split('\n') if item.strip()]
+                        new_times = sorted(list(set(new_times)))
+                        
+                        existing_times = sorted(list(existing.punches[col_idx]))
+                        if not existing_times:
+                            existing.punches[col_idx] = set(new_times)
+                        elif new_times:
+                            h_exist = calc_work_hours(existing_times)
+                            h_new = calc_work_hours(new_times)
+                            
+                            h_exist_val = float(h_exist) if isinstance(h_exist, (int, float)) else 0.0
+                            h_new_val = float(h_new) if isinstance(h_new, (int, float)) else 0.0
+                            
+                            if h_new_val > h_exist_val:
+                                existing.punches[col_idx] = set(new_times)
             else:
                 new_emp = MergeEmployeeData(gh_int)
                 new_emp.name = name
@@ -802,11 +872,14 @@ def merge_attendance_files():
                 for dt_str, times in punch_data.items():
                     col_idx = date_to_col.get(dt_str)
                     if col_idx is not None:
+                        new_times = []
                         if isinstance(times, list):
-                            new_emp.punches[col_idx].update(times)
+                            for t in times:
+                                new_times.extend([item.strip() for item in str(t).split('\n') if item.strip()])
                         elif isinstance(times, str):
-                            ts = [t.strip() for t in times.split('\n') if t.strip()]
-                            new_emp.punches[col_idx].update(ts)
+                            new_times = [item.strip() for item in times.split('\n') if item.strip()]
+                        new_times = sorted(list(set(new_times)))
+                        new_emp.punches[col_idx] = set(new_times)
                 merged_employees.append(new_emp)
                 
         if not merged_employees:
@@ -895,40 +968,67 @@ def merge_attendance_files():
         logs.append("📈 正在构建第二个 Sheet '打卡统计表' 进行全员状态统计...")
         sheet2 = wb.add_sheet('打卡统计表')
         
-        header_style = xlwt.easyxf('font: bold on, name 宋体, height 220; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color gray25')
+        # 定义各种渲染样式
+        header_style = xlwt.easyxf('font: bold on, name 宋体, height 220; align: horz center, vert center, wrap on; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color gray25')
+        header_friday_style = xlwt.easyxf('font: bold on, name 宋体, height 220; align: horz center, vert center, wrap on; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color light_yellow')
+        
         data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
-        yes_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
-        no_style = xlwt.easyxf('font: name 宋体, height 200, color red, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color rose')
+        friday_data_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color light_yellow')
+        
+        have_style = xlwt.easyxf('font: name 宋体, height 200, color green, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin')
+        no_punch_style = xlwt.easyxf('font: name 宋体, height 200, color black, bold on; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color yellow')
+        
         warn_style = xlwt.easyxf('font: name 宋体, height 200; align: horz center, vert center; border: top thin, bottom thin, left thin, right thin; pattern: pattern solid, fore_color ice_blue')
         
         sheet2.col(0).width = 4000
         sheet2.col(1).width = 4000
         sheet2.col(2).width = 5000
-        sheet2.col(3).width = 4000
+        sheet2.col(3).width = 5500  # 稍微宽一些以容纳 "Attendance Record" 双行文字
         
         sorted_dates = sorted(list(date_to_col.keys()))
         
-        # 表头：前 4 列 + 24 天绝对日期的日部分 (例如 2026-06-16 -> 16)
-        headers = ['工号', '姓名', '部门', '有无打卡记录'] + [d.split('-')[-1] for d in sorted_dates]
+        # 英文内容换行写在中文下面，使用 \n 连接
+        headers = [
+            '工号\n(Deli ID)', 
+            '姓名\n(Name)', 
+            '部门\n(Dept.)', 
+            '打卡记录\n(Attendance Record)'
+        ] + [d.split('-')[-1] for d in sorted_dates]
         
         # 统一把新增日期列宽设置为紧凑的 1500
         for c_idx in range(len(sorted_dates)):
             sheet2.col(4 + c_idx).width = 1500
             
-        sheet2.row(0).height = 400
+        sheet2.row(0).height = 650  # 调高首行高度以优雅显出双行表头
         sheet2.row(0).height_mismatch = True
+        
         for c, h in enumerate(headers):
-            sheet2.write(0, c, h, header_style)
+            if c >= 4:
+                # 判断这一列是不是周五
+                dt_str = sorted_dates[c - 4]
+                is_friday = False
+                try:
+                    dt_obj = datetime.strptime(dt_str, "%Y-%m-%d")
+                    if dt_obj.weekday() == 4:
+                        is_friday = True
+                except:
+                    pass
+                if is_friday:
+                    sheet2.write(0, c, h, header_friday_style)
+                else:
+                    sheet2.write(0, c, h, header_style)
+            else:
+                sheet2.write(0, c, h, header_style)
             
-        all_emps_sorted = sorted(merged_employees, key=lambda x: x.emp_id)
+        all_emps_sorted = sorted(active_emps, key=lambda x: x.emp_id)
         for idx, emp in enumerate(all_emps_sorted):
             r = idx + 1
             sheet2.row(r).height = 320
             sheet2.row(r).height_mismatch = True
             
             has_any_punch = any(len(emp.punches[c]) > 0 for c in template_date_cols) if template_date_cols else False
-            status = "有" if has_any_punch else "无"
-            status_style = yes_style if has_any_punch else no_style
+            status = "Have" if has_any_punch else "No Punch Record"
+            status_style = have_style if has_any_punch else no_punch_style
             
             sheet2.write(r, 0, emp.emp_id, data_style)
             sheet2.write(r, 1, emp.name, data_style)
@@ -943,12 +1043,30 @@ def merge_attendance_files():
                 # 时长计算
                 val = calc_work_hours(times)
                 
-                # 状态判定：1 <= 打卡次数 <= 3 的人属于漏打卡，需要高亮核查
+                # 状态判定
                 cnt = len(times)
-                if 1 <= cnt <= 3:
-                    cell_style = warn_style
-                else:
+                
+                # 判断该天是否为周五
+                is_friday = False
+                try:
+                    dt_obj = datetime.strptime(dt_str, "%Y-%m-%d")
+                    if dt_obj.weekday() == 4: # 周五为 4
+                        is_friday = True
+                except:
+                    pass
+                    
+                if is_friday:
+                    # 周五属于休息日，不打卡是正常的
+                    # 如果打卡 1 次导致返回了 "/", 清除为 ""
+                    if val == "/":
+                        val = ""
                     cell_style = data_style
+                else:
+                    # 非周五，打卡 1 到 3 次判定为漏打卡，高亮警示
+                    if 1 <= cnt <= 3:
+                        cell_style = warn_style
+                    else:
+                        cell_style = data_style
                     
                 sheet2.write(r, 4 + c_idx, val, cell_style)
             
@@ -994,19 +1112,38 @@ def verify_department_attendance():
         # 1. 读入 部门名单.xlsx
         dept_bytes = dept_file.read()
         wb_dept = openpyxl.load_workbook(io.BytesIO(dept_bytes), data_only=True)
-        sheet_dept = wb_dept.active
         
         dept_emp_ids = set()
-        for r in range(2, sheet_dept.max_row + 1):
-            cell_val = sheet_dept.cell(row=r, column=2).value # Col 2 是 DeliID
-            if cell_val is not None:
-                try:
-                    emp_id = int(float(str(cell_val).strip()))
-                    dept_emp_ids.add(emp_id)
-                except:
-                    pass
-                    
-        logs.append(f"✅ 成功从部门名单【{sheet_dept.title}】中提取出 {len(dept_emp_ids)} 名员工工号。")
+        scanned_sheets = []
+        valid_sheets = []
+        
+        # 遍历读取所有班组的 sheet 页面，以合并全部工号
+        for sheet_name in wb_dept.sheetnames:
+            sheet_dept_curr = wb_dept[sheet_name]
+            
+            # 提取当前 sheet 页面中的所有有效工号
+            sheet_emp_ids = []
+            for r in range(2, sheet_dept_curr.max_row + 1):
+                cell_val = sheet_dept_curr.cell(row=r, column=2).value # Col 2 是 Deli ID
+                if cell_val is not None:
+                    try:
+                        emp_id = int(float(str(cell_val).strip()))
+                        sheet_emp_ids.append(emp_id)
+                    except:
+                        pass
+            
+            # 如果该班组 sheet 没有提取到任何工号（说明 sheet 为空）
+            # 则不扫描此 sheet 且系统在处理日志中显式提示，不在对应的考勤表里去检索生成其考勤
+            if len(sheet_emp_ids) == 0:
+                logs.append(f"ℹ️ 班组 Sheet【{sheet_name}】内容为空，已自动跳过，不为其生成刷卡记录。")
+                continue
+                
+            scanned_sheets.append(sheet_name)
+            valid_sheets.append(sheet_dept_curr)
+            for emp_id in sheet_emp_ids:
+                dept_emp_ids.add(emp_id)
+                        
+        logs.append(f"✅ 成功从包含有效数据的 {len(scanned_sheets)} 个班组 Sheet【{', '.join(scanned_sheets)}】中合并去重提取出 {len(dept_emp_ids)} 名员工工号。")
         
         # 2. 读入 汇总表.xls
         summary_bytes = summary_file.read()
@@ -1051,6 +1188,13 @@ def verify_department_attendance():
         if current_card:
             card_blocks.append((current_card['emp_id'], current_card['emp_name'], current_card['start_row'], sheet_cards_in.nrows))
             
+        # 重新创建全新空白的工作表，从根本上擦除大表克隆所残留的滚动条焦点和空行残留
+        wb_out._Workbook__worksheets = []
+        
+        sheet2_out = wb_out.add_sheet("部门名单")
+        sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表")
+        sheet1_out = wb_out.add_sheet("打卡统计汇总表")
+        
         # 5. 扫描原始统计表
         stat_rows = []
         for r_idx in range(1, sheet_stats_in.nrows):
@@ -1062,46 +1206,82 @@ def verify_department_attendance():
             except:
                 pass
                 
-        sheet0_out = wb_out.get_sheet(0)
-        sheet1_out = wb_out.get_sheet(1)
-        sheet2_out = wb_out.get_sheet(2)
-        
-        sheet0_out.name = "部门刷卡记录汇总表"
-        sheet1_out.name = "打卡统计汇总表"
-        sheet2_out.name = "部门名单"
-        
-        # 物理重排
-        wb_out._Workbook__worksheets = [sheet2_out, sheet0_out, sheet1_out]
+        # 5.5 对 card_blocks 和 stat_rows 进行工时最大化去重，实现“一人一卡片，一人一统计”
+        unique_card_blocks = {}
+        for emp_id, emp_name, s_row, e_row in card_blocks:
+            if emp_id is None:
+                continue
+            curr_h = get_card_total_hours(sheet_cards_in, s_row, e_row)
+            if emp_id not in unique_card_blocks:
+                unique_card_blocks[emp_id] = (emp_name, s_row, e_row, curr_h)
+            else:
+                exist_name, exist_s, exist_e, exist_h = unique_card_blocks[emp_id]
+                if curr_h > exist_h:
+                    unique_card_blocks[emp_id] = (emp_name, s_row, e_row, curr_h)
+                    
+        unique_stat_rows = {}
+        for emp_id, emp_name, r_idx in stat_rows:
+            if emp_id is None:
+                continue
+            row_vals = sheet_stats_in.row_values(r_idx)
+            curr_h = 0.0
+            # 累加这一行的每日工时，比较总工时
+            for val in row_vals[2:]:
+                try:
+                    curr_h += float(str(val).strip())
+                except:
+                    pass
+            if emp_id not in unique_stat_rows:
+                unique_stat_rows[emp_id] = (emp_name, r_idx, curr_h)
+            else:
+                exist_name, exist_r, exist_h = unique_stat_rows[emp_id]
+                if curr_h > exist_h:
+                    unique_stat_rows[emp_id] = (emp_name, r_idx, curr_h)
         
         # 6. 写 部门名单 sheet
-        sheet2_out._Worksheet__rows.clear()
+        # 由于是新建的工作表，无需调用 _Worksheet__rows.clear()
         
         border_thin = xlwt.easyxf('font: name 宋体, height 180; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center')
         header_style = xlwt.easyxf('font: bold on, name 宋体, height 200; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center; pattern: pattern solid, fore_color gray25')
         
+        # 首个有效数据 sheet 作为列宽与列数参考，若没有则取默认的 active
+        ref_sheet = valid_sheets[0] if len(valid_sheets) > 0 else wb_dept.active
+        
         # 复制列宽
-        for col_idx in range(sheet_dept.max_column):
+        for col_idx in range(ref_sheet.max_column):
             col_letter = openpyxl.utils.get_column_letter(col_idx + 1)
-            col_dim = sheet_dept.column_dimensions.get(col_letter)
+            col_dim = ref_sheet.column_dimensions.get(col_letter)
             if col_dim and col_dim.width:
                 sheet2_out.col(col_idx).width = int(col_dim.width * 256)
                 
-        for r in range(1, sheet_dept.max_row + 1):
-            r_idx = r - 1
-            sheet2_out.row(r_idx).height = 300
-            sheet2_out.row(r_idx).height_mismatch = True
+        # 写入列头 (Header)
+        sheet2_out.row(0).height = 300
+        sheet2_out.row(0).height_mismatch = True
+        for c in range(1, ref_sheet.max_column + 1):
+            val = ref_sheet.cell(row=1, column=c).value
+            sheet2_out.write(0, c - 1, val if val is not None else "", header_style)
             
-            style = header_style if r == 1 else border_thin
-            for c in range(1, sheet_dept.max_column + 1):
-                val = sheet_dept.cell(row=r, column=c).value
-                if val is None:
-                    val_write = ""
-                else:
-                    val_write = val
-                sheet2_out.write(r_idx, c - 1, val_write, style)
+        # 循环写入所有带有有效数据的班组的人员信息数据行（合并追加）
+        curr_write_row = 1
+        for sh in valid_sheets:
+            for r in range(2, sh.max_row + 1):
+                sheet2_out.row(curr_write_row).height = 300
+                sheet2_out.row(curr_write_row).height_mismatch = True
+                for c in range(1, sh.max_column + 1):
+                    val = sh.cell(row=r, column=c).value
+                    val_write = val if val is not None else ""
+                    sheet2_out.write(curr_write_row, c - 1, val_write, border_thin)
+                curr_write_row += 1
                 
         # 7. 写卡片汇总表
-        sheet0_out._Worksheet__rows.clear()
+        # 新建的 sheet0_out 需复制原始列宽和重设冻结窗格
+        for col_idx in sorted(sheet_cards_in.colinfo_map.keys()):
+            cinfo = sheet_cards_in.colinfo_map[col_idx]
+            sheet0_out.col(col_idx).width = cinfo.width
+            
+        sheet0_out.set_panes_frozen(True)
+        sheet0_out.horz_split_pos = 4
+        sheet0_out.top_row_visible = 4
         
         # 复制前 4 行表头
         for r_head in range(4):
@@ -1115,7 +1295,8 @@ def verify_department_attendance():
                 sheet0_out.write(r_head, c, val, style)
                 
         curr_row = 4
-        for emp_id, emp_name, s_row, e_row in card_blocks:
+        # 使用工时最大化去重后的卡片列表
+        for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
             if emp_id in dept_emp_ids:
                 for r_orig in range(s_row, e_row):
                     rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
@@ -1129,41 +1310,68 @@ def verify_department_attendance():
                     curr_row += 1
                     
         # 8. 写统计汇总表
-        sheet1_out._Worksheet__rows.clear()
+        # 新增“序号”列为第 0 列，原本的列宽全部右移一位
+        sheet1_out.col(0).width = 8 * 256
+        for col_idx in sorted(sheet_stats_in.colinfo_map.keys()):
+            cinfo = sheet_stats_in.colinfo_map[col_idx]
+            sheet1_out.col(col_idx + 1).width = cinfo.width
+            
+        sheet1_out.set_panes_frozen(True)
+        sheet1_out.horz_split_pos = 1
+        sheet1_out.top_row_visible = 1
         
-        # 表头
+        # 写入表头，最左边是“序号”
         rowinfo = sheet_stats_in.rowinfo_map.get(0)
         if rowinfo:
             sheet1_out.row(0).height = rowinfo.height
             sheet1_out.row(0).height_mismatch = True
+            
+        sheet1_out.write(0, 0, "序号", header_style)
         for c in range(sheet_stats_in.ncols):
             val = sheet_stats_in.cell_value(0, c)
             style = global_style_list[sheet_stats_in.cell_xf_index(0, c)]
-            sheet1_out.write(0, c, val, style)
+            sheet1_out.write(0, c + 1, val, style)
             
         curr_row_stat = 1
-        for emp_id, emp_name, r_orig in stat_rows:
+        # 使用工时最大化去重后的统计列表
+        for emp_id, (emp_name, r_orig, _) in unique_stat_rows.items():
             if emp_id in dept_emp_ids:
                 rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
                 if rowinfo:
                     sheet1_out.row(curr_row_stat).height = rowinfo.height
                     sheet1_out.row(curr_row_stat).height_mismatch = True
+                
+                # 写入自增序号值
+                sheet1_out.write(curr_row_stat, 0, curr_row_stat, border_thin)
+                
+                # 其他考勤数据字段全部向右移动 1 位写入
                 for c in range(sheet_stats_in.ncols):
                     val = sheet_stats_in.cell_value(r_orig, c)
                     style = global_style_list[sheet_stats_in.cell_xf_index(r_orig, c)]
-                    sheet1_out.write(curr_row_stat, c, val, style)
+                    sheet1_out.write(curr_row_stat, c + 1, val, style)
                 curr_row_stat += 1
                 
+        # 重置所有 sheet 的滚动焦点为最左上角，确保 Excel 打开时滚动条停在最顶部
+        sheet0_out.top_row = 0
+        sheet0_out.left_col = 0
+        sheet1_out.top_row = 0
+        sheet1_out.left_col = 0
+        sheet2_out.top_row = 0
+        sheet2_out.left_col = 0
+
         # 9. 保存字节返回 Base64
         output = io.BytesIO()
         wb_out.save(output)
         output.seek(0)
         file_base64 = base64.b64encode(output.read()).decode('utf-8')
         
+        # 决定输出文件的名字
+        out_name_suffix = "_".join(scanned_sheets) if len(scanned_sheets) > 0 else "无人员"
+        
         logs.append(f"🎉 成功筛选合并！Sheet 1卡片共 {curr_row - 4} 行，Sheet 2统计共 {curr_row_stat - 1} 行。")
         return jsonify({
             "success": True,
-            "filename": f"部门考勤核对汇总表_{sheet_dept.title}.xls",
+            "filename": f"部门考勤核对汇总表_{out_name_suffix}.xls",
             "file_data": file_base64,
             "log": logs
         })

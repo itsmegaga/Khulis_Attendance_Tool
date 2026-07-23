@@ -283,7 +283,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({
                     template_file: templateBase64,
                     template_filename: selectedFiles[0].name,
-                    employees: rawEmployeesList
+                    employees: rawEmployeesList,
+                    year: parseInt(document.getElementById("yearSelect").value, 10),
+                    month: parseInt(document.getElementById("monthSelect").value, 10)
                 })
             });
             
