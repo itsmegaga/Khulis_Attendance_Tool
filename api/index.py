@@ -17,6 +17,7 @@ from array import array
 import xlutils.copy
 import xlutils.filter
 import math
+import zipfile
 
 # 1. xlrd Monkey Patch - 解决 array('h') 溢出 signed short 范围的问题
 original_sheet_init = xlrd.sheet.Sheet.__init__
@@ -1158,38 +1159,40 @@ def verify_department_attendance():
         dept_bytes = dept_file.read()
         wb_dept = openpyxl.load_workbook(io.BytesIO(dept_bytes), data_only=True)
         
-        dept_emp_ids = set()
+        valid_sheets_data = []
         scanned_sheets = []
-        valid_sheets = []
         
-        # 遍历读取所有班组的 sheet 页面，以合并全部工号
+        # 遍历读取所有班组的 sheet 页面，收集每个班组中的有效工号
         for sheet_name in wb_dept.sheetnames:
             sheet_dept_curr = wb_dept[sheet_name]
             
             # 提取当前 sheet 页面中的所有有效工号（第八列是工号/Deli ID）
-            sheet_emp_ids = []
+            sheet_emp_ids = set()
             for r in range(2, sheet_dept_curr.max_row + 1):
                 deli_val = sheet_dept_curr.cell(row=r, column=8).value
                 if deli_val is not None:
                     try:
                         emp_id = int(float(str(deli_val).strip()))
-                        sheet_emp_ids.append(emp_id)
+                        sheet_emp_ids.add(emp_id)
                     except:
                         pass
             
-            # 如果该班组 sheet 没有提取到任何工号
-            # 则不扫描此 sheet 且系统在处理日志中显式提示，不在对应的考勤表里去检索生成其考勤
+            # 如果该班组 sheet 没有提取到任何工号（说明 sheet 为空）
             if len(sheet_emp_ids) == 0:
-                logs.append(f"ℹ️ 班组 Sheet【{sheet_name}】内容为空，已自动跳过，不为其生成刷卡记录。")
+                logs.append(f"ℹ️ 班组 Sheet【{sheet_name}】未包含任何有效工号记录，已自动跳过。")
                 continue
                 
             scanned_sheets.append(sheet_name)
-            valid_sheets.append(sheet_dept_curr)
-            for emp_id in sheet_emp_ids:
-                dept_emp_ids.add(emp_id)
+            valid_sheets_data.append((sheet_name, sheet_dept_curr, sheet_emp_ids))
+            logs.append(f"✅ 班组 Sheet【{sheet_name}】扫描完成，共提取出 {len(sheet_emp_ids)} 名有效员工工号。")
                         
-        logs.append(f"✅ 成功从包含有效数据的 {len(scanned_sheets)} 个班组 Sheet【{', '.join(scanned_sheets)}】中合并去重提取出 {len(dept_emp_ids)} 名员工工号。")
-        
+        if len(valid_sheets_data) == 0:
+            return jsonify({
+                "success": False,
+                "error": "上传的部门名单中所有班组 Sheet 均无有效工号记录！请检查工号列是否填写规范。",
+                "log": logs
+            }), 400
+            
         # 2. 读入 汇总表.xls
         summary_bytes = summary_file.read()
         rb_summary = xlrd.open_workbook(file_contents=summary_bytes, formatting_info=True)
@@ -1197,10 +1200,7 @@ def verify_department_attendance():
         sheet_cards_in = rb_summary.sheet_by_index(0)
         sheet_stats_in = rb_summary.sheet_by_index(1)
         
-        # 3. 使用 xlutils.copy 建立输出 workbook 并生成样式池
-        wb_out = xlutils.copy.copy(rb_summary)
-        
-        # 4. 扫描卡片块
+        # 3. 扫描卡片块，供后续按班组过滤
         card_blocks = []
         r = 4
         current_card = None
@@ -1233,14 +1233,7 @@ def verify_department_attendance():
         if current_card:
             card_blocks.append((current_card['emp_id'], current_card['emp_name'], current_card['start_row'], sheet_cards_in.nrows))
             
-        # 重新创建全新空白的工作表，从根本上擦除大表克隆所残留的滚动条焦点和空行残留
-        wb_out._Workbook__worksheets = []
-        
-        sheet2_out = wb_out.add_sheet("部门名单")
-        sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表")
-        sheet1_out = wb_out.add_sheet("打卡统计汇总表")
-        
-        # 5. 扫描原始统计表
+        # 4. 扫描原始统计表，供后续按班组过滤
         stat_rows = []
         for r_idx in range(1, sheet_stats_in.nrows):
             row_vals = sheet_stats_in.row_values(r_idx)
@@ -1251,7 +1244,7 @@ def verify_department_attendance():
             except:
                 pass
                 
-        # 5.5 对 card_blocks 和 stat_rows 进行工时最大化去重，实现“一人一卡片，一人一统计”
+        # 4.5 对 card_blocks 和 stat_rows 进行工时最大化去重，实现“一人一卡片，一人一统计”
         unique_card_blocks = {}
         for emp_id, emp_name, s_row, e_row in card_blocks:
             if emp_id is None:
@@ -1270,7 +1263,6 @@ def verify_department_attendance():
                 continue
             row_vals = sheet_stats_in.row_values(r_idx)
             curr_h = 0.0
-            # 累加这一行的每日工时，比较总工时
             for val in row_vals[2:]:
                 try:
                     curr_h += float(str(val).strip())
@@ -1282,141 +1274,140 @@ def verify_department_attendance():
                 exist_name, exist_r, exist_h = unique_stat_rows[emp_id]
                 if curr_h > exist_h:
                     unique_stat_rows[emp_id] = (emp_name, r_idx, curr_h)
-        
-        # 6. 写 部门名单 sheet
-        # 由于是新建的工作表，无需调用 _Worksheet__rows.clear()
-        
+                    
+        # 公共样式准备
         border_thin = xlwt.easyxf('font: name 宋体, height 180; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center')
         header_style = xlwt.easyxf('font: bold on, name 宋体, height 200; border: top thin, bottom thin, left thin, right thin; align: horz center, vert center; pattern: pattern solid, fore_color gray25')
         
-        # 首个有效数据 sheet 作为列宽与列数参考，若没有则取默认的 active
-        ref_sheet = valid_sheets[0] if len(valid_sheets) > 0 else wb_dept.active
-        
-        # 复制列宽
-        for col_idx in range(ref_sheet.max_column):
-            col_letter = openpyxl.utils.get_column_letter(col_idx + 1)
-            col_dim = ref_sheet.column_dimensions.get(col_letter)
-            if col_dim and col_dim.width:
-                sheet2_out.col(col_idx).width = int(col_dim.width * 256)
+        # 5. 创建内存 ZIP，依次在 ZIP 中创建每个班组的 Excel 表
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+            for sheet_name, sheet_dept_curr, sheet_emp_ids in valid_sheets_data:
+                # 建立输出 workbook
+                wb_out = xlutils.copy.copy(rb_summary)
+                wb_out._Workbook__worksheets = []  # 清空默认的工作表实例，消除多余滚动条
                 
-        # 写入列头 (Header)
-        sheet2_out.row(0).height = 300
-        sheet2_out.row(0).height_mismatch = True
-        for c in range(1, ref_sheet.max_column + 1):
-            val = ref_sheet.cell(row=1, column=c).value
-            sheet2_out.write(0, c - 1, val if val is not None else "", header_style)
-            
-        # 循环写入所有带有有效数据的班组的人员信息数据行（合并追加）
-        curr_write_row = 1
-        for sh in valid_sheets:
-            for r in range(2, sh.max_row + 1):
-                sheet2_out.row(curr_write_row).height = 300
-                sheet2_out.row(curr_write_row).height_mismatch = True
-                for c in range(1, sh.max_column + 1):
-                    val = sh.cell(row=r, column=c).value
-                    val_write = val if val is not None else ""
-                    sheet2_out.write(curr_write_row, c - 1, val_write, border_thin)
-                curr_write_row += 1
+                sheet2_out = wb_out.add_sheet("部门名单")
+                sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表")
+                sheet1_out = wb_out.add_sheet("打卡统计汇总表")
                 
-        # 7. 写卡片汇总表
-        # 新建的 sheet0_out 需复制原始列宽和重设冻结窗格
-        for col_idx in sorted(sheet_cards_in.colinfo_map.keys()):
-            cinfo = sheet_cards_in.colinfo_map[col_idx]
-            sheet0_out.col(col_idx).width = cinfo.width
-            
-        sheet0_out.set_panes_frozen(True)
-        sheet0_out.horz_split_pos = 4
-        sheet0_out.top_row_visible = 4
-        
-        # 复制前 4 行表头
-        for r_head in range(4):
-            rowinfo = sheet_cards_in.rowinfo_map.get(r_head)
-            if rowinfo:
-                sheet0_out.row(r_head).height = rowinfo.height
-                sheet0_out.row(r_head).height_mismatch = True
-            for c in range(sheet_cards_in.ncols):
-                val = sheet_cards_in.cell_value(r_head, c)
-                style = global_style_list[sheet_cards_in.cell_xf_index(r_head, c)]
-                sheet0_out.write(r_head, c, val, style)
-                
-        curr_row = 4
-        # 使用工时最大化去重后的卡片列表
-        for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
-            if emp_id in dept_emp_ids:
-                for r_orig in range(s_row, e_row):
-                    rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
-                    if rowinfo:
-                        sheet0_out.row(curr_row).height = rowinfo.height
-                        sheet0_out.row(curr_row).height_mismatch = True
-                    for c in range(sheet_cards_in.ncols):
-                        val = sheet_cards_in.cell_value(r_orig, c)
-                        style = global_style_list[sheet_cards_in.cell_xf_index(r_orig, c)]
-                        sheet0_out.write(curr_row, c, val, style)
-                    curr_row += 1
+                # 1) 写入当前班组名单 (Sheet2)
+                # 复制列宽
+                for col_idx in range(sheet_dept_curr.max_column):
+                    col_letter = openpyxl.utils.get_column_letter(col_idx + 1)
+                    col_dim = sheet_dept_curr.column_dimensions.get(col_letter)
+                    if col_dim and col_dim.width:
+                        sheet2_out.col(col_idx).width = int(col_dim.width * 256)
+                        
+                # 写入列头 (Header)
+                sheet2_out.row(0).height = 300
+                sheet2_out.row(0).height_mismatch = True
+                for c in range(1, sheet_dept_curr.max_column + 1):
+                    val = sheet_dept_curr.cell(row=1, column=c).value
+                    sheet2_out.write(0, c - 1, val if val is not None else "", header_style)
                     
-        # 8. 写统计汇总表
-        # 新增“序号”列为第 0 列，原本的列宽全部右移一位
-        sheet1_out.col(0).width = 8 * 256
-        for col_idx in sorted(sheet_stats_in.colinfo_map.keys()):
-            cinfo = sheet_stats_in.colinfo_map[col_idx]
-            sheet1_out.col(col_idx + 1).width = cinfo.width
-            
-        sheet1_out.set_panes_frozen(True)
-        sheet1_out.horz_split_pos = 1
-        sheet1_out.top_row_visible = 1
-        
-        # 写入表头，最左边是“序号”
-        rowinfo = sheet_stats_in.rowinfo_map.get(0)
-        if rowinfo:
-            sheet1_out.row(0).height = rowinfo.height
-            sheet1_out.row(0).height_mismatch = True
-            
-        sheet1_out.write(0, 0, "序号", header_style)
-        for c in range(sheet_stats_in.ncols):
-            val = sheet_stats_in.cell_value(0, c)
-            style = global_style_list[sheet_stats_in.cell_xf_index(0, c)]
-            sheet1_out.write(0, c + 1, val, style)
-            
-        curr_row_stat = 1
-        # 使用工时最大化去重后的统计列表
-        for emp_id, (emp_name, r_orig, _) in unique_stat_rows.items():
-            if emp_id in dept_emp_ids:
-                rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
+                # 写入该班组数据行
+                curr_write_row = 1
+                for r in range(2, sheet_dept_curr.max_row + 1):
+                    sheet2_out.row(curr_write_row).height = 300
+                    sheet2_out.row(curr_write_row).height_mismatch = True
+                    for c in range(1, sheet_dept_curr.max_column + 1):
+                        val = sheet_dept_curr.cell(row=r, column=c).value
+                        sheet2_out.write(curr_write_row, c - 1, val if val is not None else "", border_thin)
+                    curr_write_row += 1
+                    
+                # 2) 写入卡片汇总表 (Sheet0)
+                for col_idx in sorted(sheet_cards_in.colinfo_map.keys()):
+                    sheet0_out.col(col_idx).width = sheet_cards_in.colinfo_map[col_idx].width
+                sheet0_out.set_panes_frozen(True)
+                sheet0_out.horz_split_pos = 4
+                sheet0_out.top_row_visible = 4
+                
+                # 复制前 4 行表头
+                for r_head in range(4):
+                    rowinfo = sheet_cards_in.rowinfo_map.get(r_head)
+                    if rowinfo:
+                        sheet0_out.row(r_head).height = rowinfo.height
+                        sheet0_out.row(r_head).height_mismatch = True
+                    for c in range(sheet_cards_in.ncols):
+                        val = sheet_cards_in.cell_value(r_head, c)
+                        style = global_style_list[sheet_cards_in.cell_xf_index(r_head, c)]
+                        sheet0_out.write(r_head, c, val, style)
+                        
+                # 写入卡片数据 (仅写入当前班组的工号)
+                curr_row_card = 4
+                for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
+                    if emp_id in sheet_emp_ids:
+                        for r_orig in range(s_row, e_row):
+                            rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
+                            if rowinfo:
+                                sheet0_out.row(curr_row_card).height = rowinfo.height
+                                sheet0_out.row(curr_row_card).height_mismatch = True
+                            for c in range(sheet_cards_in.ncols):
+                                val = sheet_cards_in.cell_value(r_orig, c)
+                                style = global_style_list[sheet_cards_in.cell_xf_index(r_orig, c)]
+                                sheet0_out.write(curr_row_card, c, val, style)
+                            curr_row_card += 1
+                            
+                # 3) 写入统计汇总表 (Sheet1)
+                sheet1_out.col(0).width = 8 * 256
+                for col_idx in sorted(sheet_stats_in.colinfo_map.keys()):
+                    sheet1_out.col(col_idx + 1).width = sheet_stats_in.colinfo_map[col_idx].width
+                sheet1_out.set_panes_frozen(True)
+                sheet1_out.horz_split_pos = 1
+                sheet1_out.top_row_visible = 1
+                
+                # 写入表头，序号放在第0列
+                rowinfo = sheet_stats_in.rowinfo_map.get(0)
                 if rowinfo:
-                    sheet1_out.row(curr_row_stat).height = rowinfo.height
-                    sheet1_out.row(curr_row_stat).height_mismatch = True
-                
-                # 写入自增序号值
-                sheet1_out.write(curr_row_stat, 0, curr_row_stat, border_thin)
-                
-                # 其他考勤数据字段全部向右移动 1 位写入
+                    sheet1_out.row(0).height = rowinfo.height
+                    sheet1_out.row(0).height_mismatch = True
+                sheet1_out.write(0, 0, "序号", header_style)
                 for c in range(sheet_stats_in.ncols):
-                    val = sheet_stats_in.cell_value(r_orig, c)
-                    style = global_style_list[sheet_stats_in.cell_xf_index(r_orig, c)]
-                    sheet1_out.write(curr_row_stat, c + 1, val, style)
-                curr_row_stat += 1
+                    val = sheet_stats_in.cell_value(0, c)
+                    style = global_style_list[sheet_stats_in.cell_xf_index(0, c)]
+                    sheet1_out.write(0, c + 1, val, style)
+                    
+                # 写入统计数据行 (仅写入当前班组的工号)
+                curr_row_stat = 1
+                for emp_id, (emp_name, r_orig, _) in unique_stat_rows.items():
+                    if emp_id in sheet_emp_ids:
+                        rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
+                        if rowinfo:
+                            sheet1_out.row(curr_row_stat).height = rowinfo.height
+                            sheet1_out.row(curr_row_stat).height_mismatch = True
+                        
+                        sheet1_out.write(curr_row_stat, 0, curr_row_stat, border_thin)
+                        for c in range(sheet_stats_in.ncols):
+                            val = sheet_stats_in.cell_value(r_orig, c)
+                            style = global_style_list[sheet_stats_in.cell_xf_index(r_orig, c)]
+                            sheet1_out.write(curr_row_stat, c + 1, val, style)
+                        curr_row_stat += 1
+                        
+                # 重置滚动条焦点
+                sheet0_out.top_row = 0
+                sheet0_out.left_col = 0
+                sheet1_out.top_row = 0
+                sheet1_out.left_col = 0
+                sheet2_out.top_row = 0
+                sheet2_out.left_col = 0
                 
-        # 重置所有 sheet 的滚动焦点为最左上角，确保 Excel 打开时滚动条停在最顶部
-        sheet0_out.top_row = 0
-        sheet0_out.left_col = 0
-        sheet1_out.top_row = 0
-        sheet1_out.left_col = 0
-        sheet2_out.top_row = 0
-        sheet2_out.left_col = 0
+                # 保存当前班组表格字节
+                xls_out = io.BytesIO()
+                wb_out.save(xls_out)
+                xls_out.seek(0)
+                
+                # 打包放入 ZIP，文件名调整为 Team Attendance Summary - Sheet Name.xls
+                zip_file.writestr(f"Team Attendance Summary - {sheet_name}.xls", xls_out.read())
+                logs.append(f"📦 班组【{sheet_name}】成功导出为 [Team Attendance Summary - {sheet_name}.xls]，包含 {curr_row_stat - 1} 名员工记录。")
 
-        # 9. 保存字节返回 Base64
-        output = io.BytesIO()
-        wb_out.save(output)
-        output.seek(0)
-        file_base64 = base64.b64encode(output.read()).decode('utf-8')
+        zip_buffer.seek(0)
+        file_base64 = base64.b64encode(zip_buffer.read()).decode('utf-8')
         
-        # 决定输出文件的名字
-        out_name_suffix = "_".join(scanned_sheets) if len(scanned_sheets) > 0 else "无人员"
-        
-        logs.append(f"🎉 成功筛选合并！Sheet 1卡片共 {curr_row - 4} 行，Sheet 2统计共 {curr_row_stat - 1} 行。")
+        logs.append(f"🎉 成功归集打包！共识别生成 {len(valid_sheets_data)} 个非空班组的考勤记录表。")
         return jsonify({
             "success": True,
-            "filename": f"部门考勤核对汇总表_{out_name_suffix}.xls",
+            "filename": "Team_Attendance_Summaries.zip",
             "file_data": file_base64,
             "log": logs
         })

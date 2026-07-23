@@ -193,7 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
             byteNumbers[i] = byteCharacters.charCodeAt(i);
         }
         const byteArray = new Uint8Array(byteNumbers);
-        const blob = new Blob([byteArray], { type: 'application/vnd.ms-excel' });
+        const mimeType = resultFilename.endsWith('.zip') ? 'application/zip' : 'application/vnd.ms-excel';
+        const blob = new Blob([byteArray], { type: mimeType });
 
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
