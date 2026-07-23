@@ -18,6 +18,7 @@ __pycache__/
 *.xlsx
 *.xls
 !/api/assets/*.xls
+!/api/assets/*.xlsx
 *.docx
 *.doc
 .env*
