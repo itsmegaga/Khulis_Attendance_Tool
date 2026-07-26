@@ -2539,12 +2539,8 @@ def append_work_hours_sheet():
                     if col_idx <= 8:
                         cell.value = base_vals[col_idx - 1]
                     elif col_idx < len(headers):
-                        # 日期工时列
-                        d_val = sorted_dates[col_idx - 9]
-                        emp_punches = punch_records.get(deli_id, {})
-                        times_list = emp_punches.get(d_val, [])
-                        hours_val = calc_work_hours(times_list)
-                        cell.value = "" if hours_val == "/" else hours_val
+                        # 日期工时列留空，方便用户后期手动输入
+                        cell.value = ""
                     else:
                         # 备注列
                         cell.value = emp["remark"]
@@ -2553,18 +2549,8 @@ def append_work_hours_sheet():
                     cell.font = body_font
                     cell.border = thin_border
                     
-                    # 动态克隆原本名单的对齐方式，对于日期列显式设为居中
-                    if col_idx <= 8:
-                        orig_align = col_align_map.get(col_idx)
-                    elif col_idx < len(headers):
-                        orig_align = None # 日期列居中
-                    else:
-                        orig_align = col_align_map.get(9)
-                        
-                    if orig_align:
-                        cell.alignment = copy.copy(orig_align)
-                    else:
-                        cell.alignment = Alignment(horizontal="center", vertical="center")
+                    # 按照用户最新需求：新追加表中的所有文本都要在水平和垂直方向绝对居中
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
                         
                 ws_h.row_dimensions[row_num].height = dept_row2_height or 20
                 
@@ -2688,27 +2674,24 @@ def append_work_hours_sheet():
             ws_h.row(0).height = row1_height
                 
             # 写入人员及工时 (以原本物理顺序依次输出，序号强制生成为连续的 r_idx+1，姓名靠左，其他居中)
+            # 写入人员及工时 (以原本物理顺序依次输出，序号强制生成为连续的 r_idx+1，所有单元格强制水平垂直居中)
             for r_idx, emp in enumerate(dept_employees):
                 row_num = 1 + r_idx
                 deli_id = emp["deli_id"]
                 
-                # 写入前 8 列基本资料
+                # 写入前 8 列基本资料 (按用户最新需求，全部文本均水平和垂直居中，直接套用 style_body)
                 ws_h.write(row_num, 0, r_idx + 1, style_body) # 序号居中
-                ws_h.write(row_num, 1, emp["name"], style_body_left) # 姓名居左
-                ws_h.write(row_num, 2, emp["position"], style_body_left) # 职位居左
+                ws_h.write(row_num, 1, emp["name"], style_body) # 姓名居中
+                ws_h.write(row_num, 2, emp["position"], style_body) # 职位居中
                 ws_h.write(row_num, 3, emp["iqama"], style_body) # 居留证居中
                 ws_h.write(row_num, 4, emp["company"], style_body) # 公司居中
-                ws_h.write(row_num, 5, emp["department"], style_body_left) # 部门居左
+                ws_h.write(row_num, 5, emp["department"], style_body) # 部门居中
                 ws_h.write(row_num, 6, emp["team"], style_body) # 班组居中
                 ws_h.write(row_num, 7, str(emp["deli_id"]), style_body) # 工号居中
                 
-                # 计算并写入每日工时列 (8 到 7+len(dates))
-                emp_punches = punch_records.get(deli_id, {})
+                # 日期工时列直接写入空字符串，供用户在 Excel 中手动输入
                 for d_idx, d_val in enumerate(sorted_dates):
-                    times_list = emp_punches.get(d_val, [])
-                    hours_val = calc_work_hours(times_list)
-                    val_to_write = "" if hours_val == "/" else hours_val
-                    ws_h.write(row_num, 8 + d_idx, val_to_write, style_body)
+                    ws_h.write(row_num, 8 + d_idx, "", style_body)
                     
                 # 写入最后一列：备注
                 ws_h.write(row_num, 8 + len(sorted_dates), emp["remark"], style_body)
