@@ -77,6 +77,7 @@ export default function App() {
         }
 
         // 2. 自动校准当前项目为“福里斯”
+        const finalDesc = updatedPerson.onJobDescription || '';
         if (finalDesc === '7月12日周度盘点自动录入') {
           if (updatedPerson.project !== '福里斯') {
             updatedPerson.project = '福里斯';
