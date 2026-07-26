@@ -2480,6 +2480,23 @@ def append_work_hours_sheet():
             # 设置网格线显示
             ws_h.views.sheetView[0].showGridLines = True
             
+            # 读取名单 Sheet 原始的列宽、对齐、行高
+            col_width_map = {}
+            col_align_map = {}
+            cols_to_extract = [no_col, name_col, pos_col, iqama_col, comp_col, dept_col, team_col, id_col, remark_col]
+            for idx, orig_col in enumerate(cols_to_extract):
+                c_key = idx + 1 # 1 到 9
+                if orig_col != -1:
+                    col_letter = get_column_letter(orig_col + 1)
+                    col_width_map[c_key] = sheet_dept.column_dimensions[col_letter].width
+                    col_align_map[c_key] = sheet_dept.cell(row=2, column=orig_col + 1).alignment
+                else:
+                    col_width_map[c_key] = None
+                    col_align_map[c_key] = None
+                    
+            dept_row1_height = sheet_dept.row_dimensions[1].height
+            dept_row2_height = sheet_dept.row_dimensions[2].height
+            
             # 手绘表头格式：宋体 10pt、不加粗、居中对齐、浅灰色 D9D9D9 填充
             header_font = Font(name="宋体", size=10, bold=False, color="000000")
             header_fill = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
@@ -2505,7 +2522,7 @@ def append_work_hours_sheet():
                 cell.fill = header_fill
                 cell.alignment = header_alignment
                 cell.border = thin_border
-            ws_h.row_dimensions[1].height = 28
+            ws_h.row_dimensions[1].height = dept_row1_height or 28
             
             # 写入人员数据行 (按原名单中的物理行顺序依次写入，且序号强制生成为连续的 1, 2, 3...)
             for i, emp in enumerate(dept_employees):
@@ -2536,23 +2553,34 @@ def append_work_hours_sheet():
                     cell.font = body_font
                     cell.border = thin_border
                     
-                    # 对齐方式微调：姓名列靠左对齐，其他一律居中
-                    if col_idx == 2:
-                        cell.alignment = Alignment(horizontal="left", vertical="center")
+                    # 动态克隆原本名单的对齐方式，对于日期列显式设为居中
+                    if col_idx <= 8:
+                        orig_align = col_align_map.get(col_idx)
+                    elif col_idx < len(headers):
+                        orig_align = None # 日期列居中
+                    else:
+                        orig_align = col_align_map.get(9)
+                        
+                    if orig_align:
+                        cell.alignment = copy.copy(orig_align)
                     else:
                         cell.alignment = Alignment(horizontal="center", vertical="center")
                         
-                ws_h.row_dimensions[row_num].height = 20
+                ws_h.row_dimensions[row_num].height = dept_row2_height or 20
                 
-            # 自动调整列宽
+            # 应用名单原始的列宽配置 (日期列宽度和工号列相同)
             for col_idx in range(1, len(headers) + 1):
                 col_letter = get_column_letter(col_idx)
-                max_w = 0
-                for row_num in range(1, ws_h.max_row + 1):
-                    val = ws_h.cell(row=row_num, column=col_idx).value
-                    val_str = str(val or "")
-                    max_w = max(max_w, len(val_str))
-                ws_h.column_dimensions[col_letter].width = max(10, max_w + 3)
+                if col_idx <= 8:
+                    w = col_width_map.get(col_idx)
+                elif col_idx < len(headers):
+                    w = col_width_map.get(8)
+                else:
+                    w = col_width_map.get(9)
+                if w is not None:
+                    ws_h.column_dimensions[col_letter].width = w
+                else:
+                    ws_h.column_dimensions[col_letter].width = 12
                 
             output = io.BytesIO()
             wb.save(output)
@@ -2564,6 +2592,28 @@ def append_work_hours_sheet():
             rb = xlrd.open_workbook(file_contents=file_bytes, formatting_info=True)
             wb_out = xlutils.copy.copy(rb)
             
+            # 读取名单 Sheet 原始的列宽、行高
+            col_width_map = {}
+            cols_to_extract = [no_col, name_col, pos_col, iqama_col, comp_col, dept_col, team_col, id_col, remark_col]
+            for idx, orig_col in enumerate(cols_to_extract):
+                c_key = idx + 1
+                if orig_col != -1:
+                    try:
+                        col_width_map[c_key] = sheet_dept.col(orig_col).width
+                    except:
+                        col_width_map[c_key] = 256 * 12
+                else:
+                    col_width_map[c_key] = 256 * 12
+                    
+            try:
+                row1_height = sheet_dept.row(0).height
+            except:
+                row1_height = 20 * 28
+            try:
+                row2_height = sheet_dept.row(1).height
+            except:
+                row2_height = 20 * 20
+                
             # xlwt 新增 Sheet
             ws_h = wb_out.add_sheet("实际工作工时", cell_overwrite_ok=True)
             
@@ -2621,8 +2671,21 @@ def append_work_hours_sheet():
                 '公司\nCompany', '部门\nDepartment', '班组\nTeam', '工号\nDeli ID'
             ] + [str(d) for d in sorted_dates] + ['备注\nRemark']
             
+            # 设置列宽
+            for col_idx in range(len(headers)):
+                if col_idx < 8:
+                    w = col_width_map.get(col_idx + 1)
+                elif col_idx < len(headers) - 1:
+                    w = col_width_map.get(8) # 日期列宽度同工号列
+                else:
+                    w = col_width_map.get(9) # 备注列
+                if w is not None:
+                    ws_h.col(col_idx).width = w
+                    
+            # 写入表头及行高
             for col_idx, h_val in enumerate(headers):
                 ws_h.write(0, col_idx, h_val, style_header)
+            ws_h.row(0).height = row1_height
                 
             # 写入人员及工时 (以原本物理顺序依次输出，序号强制生成为连续的 r_idx+1，姓名靠左，其他居中)
             for r_idx, emp in enumerate(dept_employees):
@@ -2630,14 +2693,14 @@ def append_work_hours_sheet():
                 deli_id = emp["deli_id"]
                 
                 # 写入前 8 列基本资料
-                ws_h.write(row_num, 0, r_idx + 1, style_body) # 序号
-                ws_h.write(row_num, 1, emp["name"], style_body_left) # 姓名靠左
-                ws_h.write(row_num, 2, emp["position"], style_body)
-                ws_h.write(row_num, 3, emp["iqama"], style_body)
-                ws_h.write(row_num, 4, emp["company"], style_body)
-                ws_h.write(row_num, 5, emp["department"], style_body)
-                ws_h.write(row_num, 6, emp["team"], style_body)
-                ws_h.write(row_num, 7, str(emp["deli_id"]), style_body)
+                ws_h.write(row_num, 0, r_idx + 1, style_body) # 序号居中
+                ws_h.write(row_num, 1, emp["name"], style_body_left) # 姓名居左
+                ws_h.write(row_num, 2, emp["position"], style_body_left) # 职位居左
+                ws_h.write(row_num, 3, emp["iqama"], style_body) # 居留证居中
+                ws_h.write(row_num, 4, emp["company"], style_body) # 公司居中
+                ws_h.write(row_num, 5, emp["department"], style_body_left) # 部门居左
+                ws_h.write(row_num, 6, emp["team"], style_body) # 班组居中
+                ws_h.write(row_num, 7, str(emp["deli_id"]), style_body) # 工号居中
                 
                 # 计算并写入每日工时列 (8 到 7+len(dates))
                 emp_punches = punch_records.get(deli_id, {})
@@ -2649,6 +2712,7 @@ def append_work_hours_sheet():
                     
                 # 写入最后一列：备注
                 ws_h.write(row_num, 8 + len(sorted_dates), emp["remark"], style_body)
+                ws_h.row(row_num).height = row2_height
                 
             output = io.BytesIO()
             wb_out.save(output)
