@@ -1919,73 +1919,64 @@ def generate_re_punch_correction():
                 if target_h <= 0.0:
                     continue
                     
-                # 反推理想打卡点
-                ideal_punches = []
-                if target_h <= 6.0:
-                    # 上午段
-                    h_mins = int(target_h * 60)
-                    off_min = 360 + h_mins # 06:00 起算
-                    h_str = f"{off_min // 60:02d}:{off_min % 60:02d}"
-                    ideal_punches = ["06:00", h_str]
-                elif target_h <= 10.0:
-                    # 上午 6h + 下午 (target_h - 6h)
-                    pm_mins = int((target_h - 6.0) * 60)
-                    off_min = 900 + pm_mins # 15:00 起算
-                    h_str = f"{off_min // 60:02d}:{off_min % 60:02d}"
-                    ideal_punches = ["06:00", "12:00", "15:00", h_str]
-                else:
-                    # 上午 6h + 下午 4h + 加班 (target_h - 10.0)
-                    ot_mins = int((target_h - 10.0) * 60)
-                    off_min = 1140 + ot_mins # 19:00 起算
-                    # 封顶到 23:00 计
-                    if off_min > 1380:
-                        off_min = 1380
-                    h_str = f"{off_min // 60:02d}:{off_min % 60:02d}"
-                    ideal_punches = ["06:00", "12:00", "15:00", h_str]
-                    
-                # 实际打卡点
+                # 实际打卡点分钟数列表
                 actual_times = emp_actual.get(date_val, [])
+                actual_mins = [time_to_min(t) for t in actual_times if t and ':' in t]
                 
-                # 对比 ideal_punches
                 day_missing = []
-                for ideal_t in ideal_punches:
-                    ideal_m = time_to_min(ideal_t)
+                
+                # 1. 判定理想早班上班点 (06:00, 360分钟)
+                has_6 = False
+                for act_m in actual_mins:
+                    if 300 <= act_m <= 410:  # 5:00 - 6:50
+                        has_6 = True
+                        break
+                if not has_6:
+                    day_missing.append("06:00")
                     
-                    # 判定该理想卡点是否已打卡（采用区间和容差规则）
-                    punched = False
-                    
-                    if ideal_m == 360:  # 06:00 上班卡
-                        # 区间 5:00-6:50 (300 到 410 分钟)
-                        for act_t in actual_times:
-                            act_m = time_to_min(act_t)
-                            if 300 <= act_m <= 410:
-                                punched = True
-                                break
-                    elif ideal_m == 720:  # 12:00 中午下班卡
-                        # 区间 11:10-13:30 (670 到 810 分钟)
-                        for act_t in actual_times:
-                            act_m = time_to_min(act_t)
-                            if 670 <= act_m <= 810:
-                                punched = True
-                                break
-                    elif ideal_m == 900:  # 15:00 下午上班卡
-                        # 区间 13:31-15:50 (811 到 950 分钟)
-                        for act_t in actual_times:
-                            act_m = time_to_min(act_t)
-                            if 811 <= act_m <= 950:
-                                punched = True
-                                break
-                    else:  # 19:00 及之后打卡下班 (理想分钟 ideal_m >= 1140)
-                        # 差值在 50 分钟以内
-                        for act_t in actual_times:
-                            act_m = time_to_min(act_t)
-                            if abs(ideal_m - act_m) <= 50:
-                                punched = True
-                                break
-                                
-                    if not punched:
-                        day_missing.append(ideal_t)
+                # 2. 判定中午下班点 (12:00, 720分钟)
+                has_12 = False
+                if target_h > 6.0:
+                    for act_m in actual_mins:
+                        if 670 <= act_m <= 810:  # 11:10 - 13:30
+                            has_12 = True
+                            break
+                    if not has_12:
+                        day_missing.append("12:00")
                         
+                # 3. 判定下午上班点 (15:00, 900分钟)
+                has_15 = False
+                if target_h > 6.0:
+                    for act_m in actual_mins:
+                        if 811 <= act_m <= 950:  # 13:31 - 15:50
+                            has_15 = True
+                            break
+                    if not has_15:
+                        day_missing.append("15:00")
+                        
+                # 4. 判定下午/晚上下班卡 (理想下午/晚上离场点为 ideal_off_min)
+                if target_h <= 6.0:
+                    ideal_off_min = 360 + int(target_h * 60)
+                else:
+                    # 全天班：理想下班分钟点为 15:00 + (总要求工时 - 上午已打卡计工时)
+                    # 如果上午上班与中午下班卡都不漏，则上午计 6.0h，否则计 0.0h
+                    morning_h = 6.0 if (has_6 and has_12) else 0.0
+                    ideal_off_min = 900 + int((target_h - morning_h) * 60)
+                    if ideal_off_min > 1380:  # 封顶至 23:00 计
+                        ideal_off_min = 1380
+                        
+                # 下班卡判定规则：刷卡记录最大分钟数必须 >= 理想下班分钟数 - 50分钟
+                has_off = False
+                for act_m in actual_mins:
+                    if act_m >= ideal_off_min - 50:
+                        has_off = True
+                        break
+                if not has_off:
+                    off_hour = ideal_off_min // 60
+                    off_min = ideal_off_min % 60
+                    off_str = f"{off_hour:02d}:{off_min:02d}"
+                    day_missing.append(off_str)
+                    
                 if len(day_missing) > 0:
                     emp_missing[date_val] = day_missing
                     has_missing = True
