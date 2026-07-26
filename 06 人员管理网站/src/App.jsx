@@ -11,11 +11,11 @@ import MobilisationList from './components/MobilisationList';
 
 // 初始演示数据 Mock
 const MOCK_PERSONNEL = [
-  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', deliId: 'DL1001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: 'Admin', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
-  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', deliId: 'DL1002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: 'HSE', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
-  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', deliId: 'DL1003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: 'Civil', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
-  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', deliId: 'DL1004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: 'QAQC', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
-  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', deliId: 'DL1005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: 'Electrical', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
+  { name: 'Li Ming', position: 'Project Manager', iqama: 'IQAMA2001', deliId: '1001', passport: 'PP001', nationality: 'China', company: 'GEPEC', department: 'Admin', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-01-10' },
+  { name: 'Ali Al-Subaie', position: 'Safety Engineer', iqama: 'IQAMA2002', deliId: '1002', passport: 'PP002', nationality: 'Saudi', company: 'GEPEC', department: 'HSE', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-03-15' },
+  { name: 'John Doe', position: 'Civil Engineer', iqama: 'IQAMA2003', deliId: '1003', passport: 'PP003', nationality: 'India', company: 'Subcontractor A', department: 'Civil', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-05-01' },
+  { name: 'Wang Wu', position: 'Quality Inspector', iqama: 'IQAMA2004', deliId: '1004', passport: 'PP004', nationality: 'China', company: 'GEPEC', department: 'QAQC', onJobStatus: 'Off', onJobDescription: '2026-06-01 退场去往利雅得二期', project: '退场', entryDate: '2025-02-18' },
+  { name: 'Mohammed Ali', position: 'Electrician', iqama: 'IQAMA2005', deliId: '1005', passport: 'PP005', nationality: 'Pakistan', company: 'Subcontractor B', department: 'Electrical', onJobStatus: 'On', onJobDescription: '', project: '阿尔舒巴赫光伏项目', entryDate: '2025-06-20' }
 ];
 
 const MOCK_SALARY = [
@@ -85,20 +85,25 @@ export default function App() {
           }
         }
 
-        // 3. 历史数据自愈：对没有 Deli ID 的老数据根据 IQAMA 后 6/5 位规则生成填充
+        // 3. 历史数据自愈与前缀清洗：
+        // 3.1 对没有 Deli ID 的数据自动生成纯数字 ID
         if (!updatedPerson.deliId) {
           const iqamaStr = (updatedPerson.iqama || '').trim();
           if (iqamaStr) {
             const last6 = iqamaStr.slice(-6);
             if (last6.length < 6) {
-              updatedPerson.deliId = 'DL' + last6;
+              updatedPerson.deliId = last6;
             } else if (last6[0] === '0') {
-              updatedPerson.deliId = 'DL' + iqamaStr.slice(-5);
+              updatedPerson.deliId = iqamaStr.slice(-5);
             } else {
-              updatedPerson.deliId = 'DL' + last6;
+              updatedPerson.deliId = last6;
             }
             personModified = true;
           }
+        } else if (String(updatedPerson.deliId).startsWith('DL')) {
+          // 3.2 对已经带有 DL 前缀的旧数据剥离 DL 恢复纯数字以对齐新版样式
+          updatedPerson.deliId = String(updatedPerson.deliId).substring(2);
+          personModified = true;
         }
 
         if (personModified) {

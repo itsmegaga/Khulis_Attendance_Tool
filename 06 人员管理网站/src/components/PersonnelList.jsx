@@ -214,15 +214,18 @@ export default function PersonnelList({
 
         if (iqama && name) {
           let finalDeliId = deliId ? deliId.trim() : '';
+          if (finalDeliId.startsWith('DL')) {
+            finalDeliId = finalDeliId.substring(2);
+          }
           if (!finalDeliId) {
             const iqamaStr = iqama.trim();
             const last6 = iqamaStr.slice(-6);
             if (last6.length < 6) {
-              finalDeliId = 'DL' + last6;
+              finalDeliId = last6;
             } else if (last6[0] === '0') {
-              finalDeliId = 'DL' + iqamaStr.slice(-5);
+              finalDeliId = iqamaStr.slice(-5);
             } else {
-              finalDeliId = 'DL' + last6;
+              finalDeliId = last6;
             }
           }
 
@@ -388,17 +391,22 @@ export default function PersonnelList({
     }
 
     // Deli ID 自愈填充：若被删空，自动应用 IQAMA 规则生成
-    if (field === 'deliId' && !updatedValue) {
-      const targetIqama = iqama.trim();
-      const last6 = targetIqama.slice(-6);
-      if (last6.length < 6) {
-        updatedValue = 'DL' + last6;
-      } else if (last6[0] === '0') {
-        updatedValue = 'DL' + targetIqama.slice(-5);
-      } else {
-        updatedValue = 'DL' + last6;
+    if (field === 'deliId') {
+      if (updatedValue.startsWith('DL')) {
+        updatedValue = updatedValue.substring(2);
       }
-      addToast('Deli ID 不能为空，已自动根据 IQAMA 规则为您生成！', 'info');
+      if (!updatedValue) {
+        const targetIqama = iqama.trim();
+        const last6 = targetIqama.slice(-6);
+        if (last6.length < 6) {
+          updatedValue = last6;
+        } else if (last6[0] === '0') {
+          updatedValue = targetIqama.slice(-5);
+        } else {
+          updatedValue = last6;
+        }
+        addToast('Deli ID 不能为空，已自动根据 IQAMA 规则为您生成！', 'info');
+      }
     }
 
     if (person[field] !== updatedValue) {
@@ -422,14 +430,17 @@ export default function PersonnelList({
 
     const targetIqama = newPerson.iqama.trim();
     let targetDeliId = (newPerson.deliId || '').trim();
+    if (targetDeliId.startsWith('DL')) {
+      targetDeliId = targetDeliId.substring(2);
+    }
     if (!targetDeliId && targetIqama) {
       const last6 = targetIqama.slice(-6);
       if (last6.length < 6) {
-        targetDeliId = 'DL' + last6;
+        targetDeliId = last6;
       } else if (last6[0] === '0') {
-        targetDeliId = 'DL' + targetIqama.slice(-5);
+        targetDeliId = targetIqama.slice(-5);
       } else {
-        targetDeliId = 'DL' + last6;
+        targetDeliId = last6;
       }
     }
 
