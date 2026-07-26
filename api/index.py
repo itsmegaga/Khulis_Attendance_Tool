@@ -1614,45 +1614,43 @@ def export_merged_records():
 @app.route('/api/generate_re_punch', methods=['POST'])
 def generate_re_punch_correction():
     logs = []
-    logs.append("🔍 启动工时智能比对与补卡生成引擎...")
+    logs.append("🔍 启动单文件工时智能比对与补卡生成引擎...")
     try:
-        hours_file = request.files.get('hours_file')
-        summary_file = request.files.get('summary_file')
-        
-        if not hours_file or not summary_file:
-            return jsonify({"success": False, "error": "必须上传实际工作时间表与考勤记录汇总表两个文件。"}), 400
+        uploaded_file = request.files.get('file')
+        if not uploaded_file:
+            return jsonify({"success": False, "error": "必须上传考勤汇总大表文件。"}), 400
             
-        logs.append("📂 接收到实际工时表与打卡汇总表。开始解析实际工时...")
+        logs.append(f"📂 接收到大表文件【{uploaded_file.filename}】。开始识别内部 Sheet...")
         
-        # 1. 解析实际工时表
-        hours_bytes = hours_file.read()
+        file_bytes = uploaded_file.read()
+        is_xlsx = uploaded_file.filename.lower().endswith('.xlsx')
         
-        # 判断是 xlsx 还是 xls
-        is_xlsx = hours_file.filename.lower().endswith('.xlsx')
-        
-        daily_hours_data = {} # (deli_id) -> { "name": ..., "position": ..., "company": ..., "daily": { date: float } }
+        daily_hours_data = {} # deli_id -> { "name": ..., "position": ..., "company": ..., "daily": { date: float } }
+        punch_records = {} # deli_id -> date -> [times]
         
         if is_xlsx:
-            wb_h = openpyxl.load_workbook(io.BytesIO(hours_bytes), data_only=True)
-            # 寻找合适的 sheet，优先找 "实际工作工时" 或 "实际工作时间"
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+            sheet_names = wb.sheetnames
+            logs.append(f"ℹ️ 包含的 Sheet 列表: {sheet_names}")
+            
+            # 1. 查找工时 Sheet
             sheet_h = None
-            for name in wb_h.sheetnames:
+            for name in sheet_names:
                 if "实际工作" in name or "工时" in name:
-                    sheet_h = wb_h[name]
+                    sheet_h = wb[name]
                     break
             if sheet_h is None:
-                sheet_h = wb_h.active
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'或'工时'字样的 Sheet 页面。", "log": logs}), 400
                 
-            logs.append(f"ℹ️ 读取工时表 Sheet:【{sheet_h.title}】")
+            logs.append(f"✅ 定位工时 Sheet:【{sheet_h.title}】")
             
-            # 解析表头获取 Deli ID 列、基本信息列和日期列
+            # 解析工时表
             header_row = [cell.value for cell in sheet_h[1]]
-            
             name_col = -1
             id_col = -1
             pos_col = -1
             comp_col = -1
-            date_cols = {} # col_idx -> int
+            date_cols = {}
             
             for idx, val in enumerate(header_row):
                 if val is None:
@@ -1667,20 +1665,16 @@ def generate_re_punch_correction():
                 elif "公司" in val_str or "Company" in val_str:
                     comp_col = idx
                 else:
-                    # 尝试解析成数字日期
                     try:
-                        # 比如 16.0 或是 16
                         date_val = int(float(val_str))
                         if 1 <= date_val <= 31:
                             date_cols[idx] = date_val
                     except:
                         pass
                         
-            # 校验关键列
             if id_col == -1:
-                return jsonify({"success": False, "error": "实际工时表中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
                 
-            # 读取数据行
             for row in list(sheet_h.iter_rows(min_row=2, values_only=True)):
                 if row[id_col] is None:
                     continue
@@ -1688,7 +1682,6 @@ def generate_re_punch_correction():
                     deli_id = int(float(str(row[id_col]).strip()))
                 except:
                     continue
-                    
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] is not None else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] is not None else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] is not None else ""
@@ -1708,18 +1701,75 @@ def generate_re_punch_correction():
                     "company": comp_val,
                     "daily": daily_map
                 }
+                
+            # 2. 查找打卡记录 Sheet
+            sheet_summary = None
+            for name in sheet_names:
+                if "部门刷卡" in name or "员工刷卡" in name or "刷卡记录" in name:
+                    sheet_summary = wb[name]
+                    break
+            if sheet_summary is not None:
+                logs.append(f"✅ 定位刷卡记录 Sheet:【{sheet_summary.title}】")
+                r_idx = 0
+                max_r = sheet_summary.max_row
+                while r_idx < max_r:
+                    row_vals = [cell.value for cell in sheet_summary[r_idx + 1]]
+                    is_emp_head = False
+                    emp_id = None
+                    for c_idx, val in enumerate(row_vals):
+                        if val is not None and '工号：' in str(val):
+                            is_emp_head = True
+                            if c_idx + 1 < len(row_vals) and row_vals[c_idx + 1] is not None:
+                                try:
+                                    emp_id = int(float(str(row_vals[c_idx + 1]).strip()))
+                                except:
+                                    pass
+                    if is_emp_head and emp_id is not None:
+                        if r_idx + 3 < max_r:
+                            date_row = [cell.value for cell in sheet_summary[r_idx + 2]]
+                            time_row_1 = [cell.value for cell in sheet_summary[r_idx + 3]]
+                            time_row_2 = [cell.value for cell in sheet_summary[r_idx + 4]]
+                            emp_punches = {}
+                            for c_i in range(1, len(date_row)):
+                                d_val = date_row[c_i]
+                                if d_val is None:
+                                    continue
+                                try:
+                                    date_val = int(float(str(d_val).strip()))
+                                except:
+                                    continue
+                                t1_val = str(time_row_1[c_i]).strip() if time_row_1[c_i] is not None else ""
+                                t2_val = str(time_row_2[c_i]).strip() if time_row_2[c_i] is not None else ""
+                                raw_times = []
+                                if t1_val:
+                                    raw_times.extend(t1_val.split('\n'))
+                                if t2_val:
+                                    raw_times.extend(t2_val.split('\n'))
+                                times = [t.strip() for t in raw_times if t.strip() and ':' in t]
+                                emp_punches[date_val] = times
+                            punch_records[emp_id] = emp_punches
+                        r_idx += 4
+                    else:
+                        r_idx += 1
+            else:
+                logs.append("⚠️ 大表文件中未找到包含'刷卡记录'的 Sheet。")
+                
         else:
-            # xls 格式
-            rb_h = xlrd.open_workbook(file_contents=hours_bytes)
+            # xls 格式 (最常用格式)
+            rb = xlrd.open_workbook(file_contents=file_bytes)
+            sheet_names = rb.sheet_names()
+            logs.append(f"ℹ️ 包含的 Sheet 列表: {sheet_names}")
+            
+            # 1. 查找工时 Sheet
             sheet_h = None
-            for name in rb_h.sheet_names():
+            for name in sheet_names:
                 if "实际工作" in name or "工时" in name:
-                    sheet_h = rb_h.sheet_by_name(name)
+                    sheet_h = rb.sheet_by_name(name)
                     break
             if sheet_h is None:
-                sheet_h = rb_h.sheet_by_index(0)
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'或'工时'字样的 Sheet 页面。", "log": logs}), 400
                 
-            logs.append(f"ℹ️ 读取工时表 Sheet:【{sheet_h.name}】")
+            logs.append(f"✅ 定位工时 Sheet:【{sheet_h.name}】")
             
             header_row = sheet_h.row_values(0)
             name_col = -1
@@ -1749,7 +1799,7 @@ def generate_re_punch_correction():
                         pass
                         
             if id_col == -1:
-                return jsonify({"success": False, "error": "实际工时表中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
                 
             for r in range(1, sheet_h.nrows):
                 row = sheet_h.row_values(r)
@@ -1780,83 +1830,60 @@ def generate_re_punch_correction():
                     "daily": daily_map
                 }
                 
-        logs.append(f"✅ 成功从工时表中解析出 {len(daily_hours_data)} 名员工的基础工时数据。")
-        
-        # 2. 解析考勤刷卡记录
-        summary_bytes = summary_file.read()
-        rb_summary = xlrd.open_workbook(file_contents=summary_bytes)
-        
-        # 查找 "部门刷卡记录汇总表"
-        sheet_summary = None
-        for name in rb_summary.sheet_names():
-            if "部门刷卡记录汇总表" in name or "员工刷卡记录" in name or "刷卡记录" in name:
-                sheet_summary = rb_summary.sheet_by_name(name)
-                break
-        if sheet_summary is None:
-            # 后备取第 0 个
-            sheet_summary = rb_summary.sheet_by_index(0)
-            
-        logs.append(f"ℹ️ 读取刷卡大表 Sheet:【{sheet_summary.name}】")
-        
-        # 提取每个人每天的打卡时间点
-        # deli_id -> date -> [times]
-        punch_records = {}
-        
-        r = 4
-        while r < sheet_summary.nrows:
-            row_vals = sheet_summary.row_values(r)
-            is_emp_head = False
-            emp_id = None
-            
-            for col_idx in range(len(row_vals)):
-                val = str(row_vals[col_idx])
-                if '工号：' in val:
-                    is_emp_head = True
-                    if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
-                        try:
-                            emp_id = int(float(str(row_vals[col_idx + 1]).strip()))
-                        except:
-                            pass
-                            
-            if is_emp_head and emp_id is not None:
-                # 获取接下来三行 (日期行、时间段1、时间段2)
-                if r + 3 < sheet_summary.nrows:
-                    date_row = sheet_summary.row_values(r + 1)
-                    time_row_1 = sheet_summary.row_values(r + 2)
-                    time_row_2 = sheet_summary.row_values(r + 3)
-                    
-                    emp_punches = {}
-                    # 从 B 列开始扫描
-                    for c_idx in range(1, len(date_row)):
-                        try:
-                            date_val = int(float(str(date_row[c_idx]).strip()))
-                        except:
-                            continue
-                            
-                        # 获取这一天的打卡字符
-                        t1_val = str(time_row_1[c_idx]).strip()
-                        t2_val = str(time_row_2[c_idx]).strip()
-                        
-                        raw_times = []
-                        if t1_val:
-                            raw_times.extend(t1_val.split('\n'))
-                        if t2_val:
-                            raw_times.extend(t2_val.split('\n'))
-                            
-                        times = []
-                        for t in raw_times:
-                            t_clean = t.strip()
-                            if t_clean and ':' in t_clean:
-                                times.append(t_clean)
-                                
-                        emp_punches[date_val] = times
-                        
-                    punch_records[emp_id] = emp_punches
-                r += 4
-            else:
-                r += 1
+            # 2. 查找打卡记录 Sheet
+            sheet_summary = None
+            for name in sheet_names:
+                if "部门刷卡" in name or "员工刷卡" in name or "刷卡记录" in name:
+                    sheet_summary = rb.sheet_by_name(name)
+                    break
+            if sheet_summary is None:
+                # 兼容旧底本第0个
+                sheet_summary = rb.sheet_by_index(0)
                 
-        logs.append(f"✅ 成功从刷卡大表中解析出 {len(punch_records)} 名员工的实际刷卡卡片记录。")
+            logs.append(f"✅ 定位刷卡记录 Sheet:【{sheet_summary.name}】")
+            
+            r = 4
+            while r < sheet_summary.nrows:
+                row_vals = sheet_summary.row_values(r)
+                is_emp_head = False
+                emp_id = None
+                for col_idx in range(len(row_vals)):
+                    val = str(row_vals[col_idx])
+                    if '工号：' in val:
+                        is_emp_head = True
+                        if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
+                            try:
+                                emp_id = int(float(str(row_vals[col_idx + 1]).strip()))
+                            except:
+                                pass
+                if is_emp_head and emp_id is not None:
+                    if r + 3 < sheet_summary.nrows:
+                        date_row = sheet_summary.row_values(r + 1)
+                        time_row_1 = sheet_summary.row_values(r + 2)
+                        time_row_2 = sheet_summary.row_values(r + 3)
+                        
+                        emp_punches = {}
+                        for c_idx in range(1, len(date_row)):
+                            try:
+                                date_val = int(float(str(date_row[c_idx]).strip()))
+                            except:
+                                continue
+                            t1_val = str(time_row_1[c_idx]).strip()
+                            t2_val = str(time_row_2[c_idx]).strip()
+                            
+                            raw_times = []
+                            if t1_val:
+                                raw_times.extend(t1_val.split('\n'))
+                            if t2_val:
+                                raw_times.extend(t2_val.split('\n'))
+                            times = [t.strip() for t in raw_times if t.strip() and ':' in t]
+                            emp_punches[date_val] = times
+                        punch_records[emp_id] = emp_punches
+                    r += 4
+                else:
+                    r += 1
+                    
+        logs.append(f"✅ 成功从刷卡记录中解析出 {len(punch_records)} 名员工的实际刷卡卡片记录。")
         
         # 3. 辅助函数：将时间转换为分钟
         def time_to_min(t_str):

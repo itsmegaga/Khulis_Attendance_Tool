@@ -1,12 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
     // 元素获取
-    const dropZoneHours = document.getElementById('dropZoneHours');
-    const fileHours = document.getElementById('fileHours');
-    const hoursFileName = document.getElementById('hoursFileName');
-
-    const dropZoneSummary = document.getElementById('dropZoneSummary');
-    const fileSummary = document.getElementById('fileSummary');
-    const summaryFileName = document.getElementById('summaryFileName');
+    const dropZoneFile = document.getElementById('dropZoneFile');
+    const fileInput = document.getElementById('fileInput');
+    const fileNamePreview = document.getElementById('fileNamePreview');
 
     const generateBtn = document.getElementById('generateBtn');
     const progressContainer = document.getElementById('progressContainer');
@@ -22,28 +18,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const errorBanner = document.getElementById('errorBanner');
     const errorMsg = document.getElementById('errorMsg');
 
-    let selectedHoursFile = null;
-    let selectedSummaryFile = null;
+    let selectedFile = null;
     let resultFileBase64 = null;
     let resultFilename = 'Attendance_Correction_Application_Form.xlsx';
 
-    // 1. 实际工作时间表上传处理
-    dropZoneHours.addEventListener('click', () => fileHours.click());
-    fileHours.addEventListener('change', (e) => {
+    // 1. 上传处理
+    dropZoneFile.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
         if (e.target.files.length > 0) {
-            handleHoursFile(e.target.files[0]);
+            handleFile(e.target.files[0]);
         }
     });
-    setupDragDrop(dropZoneHours, handleHoursFile);
-
-    // 2. 考勤汇总表上传处理
-    dropZoneSummary.addEventListener('click', () => fileSummary.click());
-    fileSummary.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            handleSummaryFile(e.target.files[0]);
-        }
-    });
-    setupDragDrop(dropZoneSummary, handleSummaryFile);
+    setupDragDrop(dropZoneFile, handleFile);
 
     function setupDragDrop(zone, fileHandler) {
         zone.addEventListener('dragover', (e) => {
@@ -62,37 +48,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function handleHoursFile(file) {
+    function handleFile(file) {
         const ext = file.name.split('.').pop().toLowerCase();
         if (ext !== 'xlsx' && ext !== 'xls') {
-            alert('实际工作时间表必须是 .xlsx 或 .xls 格式！');
+            alert('考勤大表必须是 .xlsx 或 .xls 格式！');
             return;
         }
-        selectedHoursFile = file;
-        hoursFileName.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
-        checkEnableButton();
+        selectedFile = file;
+        fileNamePreview.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
+        generateBtn.disabled = false;
     }
 
-    function handleSummaryFile(file) {
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (ext !== 'xls') {
-            alert('考勤记录汇总大表必须是 .xls 格式！');
-            return;
-        }
-        selectedSummaryFile = file;
-        summaryFileName.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
-        checkEnableButton();
-    }
-
-    function checkEnableButton() {
-        if (selectedHoursFile && selectedSummaryFile) {
-            generateBtn.disabled = false;
-        } else {
-            generateBtn.disabled = true;
-        }
-    }
-
-    // 3. 折叠日志框
+    // 2. 折叠日志框
     consoleToggle.addEventListener('click', () => {
         if (consoleContent.style.display === 'none') {
             consoleContent.style.display = 'block';
@@ -120,9 +87,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }
 
-    // 4. 开始比对并自动生成
+    // 3. 开始比对并自动生成
     generateBtn.addEventListener('click', async () => {
-        if (!selectedHoursFile || !selectedSummaryFile) return;
+        if (!selectedFile) return;
 
         // 重置 UI
         errorBanner.style.display = 'none';
@@ -132,17 +99,16 @@ document.addEventListener('DOMContentLoaded', () => {
         generateBtn.disabled = true;
 
         try {
-            progressBarFill.style.width = '20%';
-            progressStatus.textContent = '正在读取上传文件...';
-            appendLog('🚀 准备开始核对。正在打包实际工时表与原始打卡大表数据...');
+            progressBarFill.style.width = '30%';
+            progressStatus.textContent = '正在读取大表文件...';
+            appendLog('🚀 准备开始核对。正在封装考勤记录大表数据...');
 
             const formData = new FormData();
-            formData.append('hours_file', selectedHoursFile);
-            formData.append('summary_file', selectedSummaryFile);
+            formData.append('file', selectedFile);
 
-            progressBarFill.style.width = '50%';
-            progressStatus.textContent = '正在提交至后端比对推测引擎...';
-            appendLog('📤 正在将文件提交给后端处理中心，进行逐日打卡匹配反推...');
+            progressBarFill.style.width = '60%';
+            progressStatus.textContent = '正在提交至后端单文件比对引擎...';
+            appendLog('📤 正在将文件提交给后端处理中心，自动定位内部双 Sheet 并进行匹配比对...');
 
             const response = await fetch('/api/generate_re_punch', {
                 method: 'POST',
@@ -150,7 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             progressBarFill.style.width = '80%';
-            progressStatus.textContent = '正在生成并格式化补卡申请表...';
+            progressStatus.textContent = '正在生成补卡申请表并克隆表格线样式...';
 
             const data = await response.json();
             if (!response.ok || !data.success) {
@@ -166,8 +132,8 @@ document.addEventListener('DOMContentLoaded', () => {
             resultFilename = data.filename || 'Khulis_Project_Attendance_Correction_Application_Form.xlsx';
 
             progressBarFill.style.width = '100%';
-            progressStatus.textContent = '自动生成处理完成！';
-            appendLog('🎉 补卡申请表自动排版并生成完毕，已准备就绪。');
+            progressStatus.textContent = '自动生成完成！';
+            appendLog('🎉 补卡申请表自适应生成完毕，已准备就绪。');
 
             resultArea.style.display = 'block';
 
@@ -178,11 +144,11 @@ document.addEventListener('DOMContentLoaded', () => {
             errorMsg.textContent = err.message;
             appendLog(`❌ 错误：${err.message}`);
         } finally {
-            checkEnableButton();
+            generateBtn.disabled = false;
         }
     });
 
-    // 5. 点击下载
+    // 4. 点击下载
     downloadResultBtn.addEventListener('click', () => {
         if (!resultFileBase64) return;
 

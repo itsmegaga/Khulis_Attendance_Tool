@@ -77,23 +77,16 @@
                 <div class="step-box active" id="step1">
                     <div class="step-header">
                         <span class="step-num">1</span>
-                        <h3>上传比对所需的两个文件</h3>
+                        <h3>上传考勤大表文件</h3>
                     </div>
                     <div class="step-body" style="display: flex; flex-direction: column; gap: 15px;">
-                        <!-- 上传实际工作工时表 -->
-                        <div class="upload-drag-area" id="dropZoneHours" style="padding: 20px;">
-                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">📅</span>
-                            <p class="drag-text" style="font-size: 13px;">上传 <strong>实际工作时间表 (.xls / .xlsx)</strong></p>
-                            <span class="file-name-preview" id="hoursFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
-                            <input type="file" id="fileHours" accept=".xlsx,.xls" style="display: none;">
-                        </div>
-
-                        <!-- 上传考勤汇总表 -->
-                        <div class="upload-drag-area" id="dropZoneSummary" style="padding: 20px;">
-                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">🗂️</span>
-                            <p class="drag-text" style="font-size: 13px;">上传 <strong>考勤记录汇总大表 (.xls)</strong></p>
-                            <span class="file-name-preview" id="summaryFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
-                            <input type="file" id="fileSummary" accept=".xls" style="display: none;">
+                        <!-- 上传考勤记录大表 -->
+                        <div class="upload-drag-area" id="dropZoneFile" style="padding: 30px 20px;">
+                            <span class="upload-icon" style="font-size: 32px; margin-bottom: 8px;">🗂️</span>
+                            <p class="drag-text" style="font-size: 14px;">上传 <strong>考勤汇总大表 (.xls / .xlsx)</strong></p>
+                            <p class="drag-text-sub" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">如：Team Attendance Summary - Leveling.xls (内部需含“实际工作工时”和“部门刷卡记录汇总表”等 Sheet)</p>
+                            <span class="file-name-preview" id="fileNamePreview" style="font-size: 12px; margin-top: 10px; color: var(--accent-light); font-weight: 500;"></span>
+                            <input type="file" id="fileInput" accept=".xlsx,.xls" style="display: none;">
                         </div>
                     </div>
                 </div>
