@@ -2614,15 +2614,14 @@ def append_work_hours_sheet():
             for col_idx, h_val in enumerate(headers):
                 ws_h.write(0, col_idx, h_val, style_header)
                 
-            # 写入人员及工时
-            sorted_emp_ids = sorted(dept_info.keys())
-            for r_idx, deli_id in enumerate(sorted_emp_ids):
+            # 写入人员及工时 (以原本物理顺序依次输出，序号强制生成为连续的 r_idx+1，姓名靠左，其他居中)
+            for r_idx, emp in enumerate(dept_employees):
                 row_num = 1 + r_idx
-                emp = dept_info[deli_id]
+                deli_id = emp["deli_id"]
                 
                 # 写入前 8 列基本资料
-                ws_h.write(row_num, 0, emp["no"], style_body)
-                ws_h.write(row_num, 1, emp["name"], style_body)
+                ws_h.write(row_num, 0, r_idx + 1, style_body) # 序号
+                ws_h.write(row_num, 1, emp["name"], style_body_left) # 姓名靠左
                 ws_h.write(row_num, 2, emp["position"], style_body)
                 ws_h.write(row_num, 3, emp["iqama"], style_body)
                 ws_h.write(row_num, 4, emp["company"], style_body)
