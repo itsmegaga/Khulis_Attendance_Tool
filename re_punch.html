@@ -73,7 +73,29 @@
 
             <!-- 右侧：控制区域 -->
             <section class="control-card glass">
-                <!-- 第一步：上传两个文件 -->
+                <!-- 选填助手：生成工时 Sheet -->
+                <div class="step-box" id="helperBox" style="border: 1px dashed rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.02); margin-bottom: 20px; border-radius: 10px; padding: 15px;">
+                    <div class="step-header" style="margin-bottom: 10px;">
+                        <span class="step-num" style="background: rgba(255, 255, 255, 0.1); color: var(--accent-light);">🛠️</span>
+                        <h3>工时 Sheet 生成助手 (选填)</h3>
+                    </div>
+                    <div class="step-body" style="display: flex; flex-direction: column; gap: 10px;">
+                        <p style="font-size: 11px; color: var(--text-muted); line-height: 1.5; margin: 0;">
+                            如果您的大表中<strong>没有</strong>“实际工作工时”Sheet，可先在此上传只有前 3 个 Sheet 的大表。系统将自动计算工时并追加该 Sheet 后供您下载。
+                        </p>
+                        <div class="upload-drag-area" id="dropZoneHelper" style="padding: 12px; border-style: dotted; background: transparent; border-radius: 8px; cursor: pointer; text-align: center; border: 1px dashed rgba(255,255,255,0.15);">
+                            <span class="upload-icon" style="font-size: 18px; display: block; margin-bottom: 2px;">📤</span>
+                            <span class="drag-text" style="font-size: 11px; color: var(--text-normal);">上传前 3 个 Sheet 的 Excel (.xls / .xlsx)</span>
+                            <span class="file-name-preview" id="helperFileNamePreview" style="font-size: 11px; display: block; margin-top: 4px; color: var(--accent-light); font-weight: 500;"></span>
+                            <input type="file" id="fileInputHelper" accept=".xlsx,.xls" style="display: none;">
+                        </div>
+                        <button class="btn btn-secondary" id="generateHelperBtn" disabled style="padding: 6px 12px; font-size: 11px; width: 100%; border-radius: 6px; cursor: pointer;">
+                            ⚡ 自动生成并下载含工时表的大表
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 第一步：上传大表文件 -->
                 <div class="step-box active" id="step1">
                     <div class="step-header">
                         <span class="step-num">1</span>

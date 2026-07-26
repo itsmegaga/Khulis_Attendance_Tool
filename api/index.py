@@ -2188,3 +2188,414 @@ def generate_re_punch_correction():
             "log": logs
         }), 500
 
+
+@app.route('/api/append_work_hours_sheet', methods=['POST'])
+def append_work_hours_sheet():
+    logs = []
+    logs.append("🔍 启动工时Sheet追加计算引擎...")
+    try:
+        uploaded_file = request.files.get('file')
+        if not uploaded_file:
+            return jsonify({"success": False, "error": "请上传考勤大表文件。"}), 400
+            
+        file_bytes = uploaded_file.read()
+        is_xlsx = uploaded_file.filename.lower().endswith('.xlsx')
+        
+        dept_info = {} # deli_id -> { "name": ..., "position": ..., "company": ... }
+        punch_records = {} # deli_id -> date_int -> [times]
+        all_dates = set()
+        
+        # 1. 读取并解析数据
+        if is_xlsx:
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+            sheet_names = wb.sheetnames
+            logs.append(f"ℹ️ 读取 XLSX，包含 Sheet: {sheet_names}")
+            
+            # 解析部门名单
+            sheet_dept = None
+            for name in sheet_names:
+                if "部门名单" in name or "名单" in name:
+                    sheet_dept = wb[name]
+                    break
+            if sheet_dept is None:
+                # 默认取第一个
+                sheet_dept = wb.active
+                
+            logs.append(f"ℹ️ 使用名单 Sheet:【{sheet_dept.title}】")
+            # 搜索表头
+            header_row = [cell.value for cell in sheet_dept[1]]
+            name_col, id_col, pos_col, comp_col = -1, -1, -1, -1
+            for idx, val in enumerate(header_row):
+                if val is None:
+                    continue
+                val_str = str(val).strip()
+                if "姓名" in val_str or "Name" in val_str:
+                    name_col = idx
+                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
+                    id_col = idx
+                elif "职位" in val_str or "Position" in val_str:
+                    pos_col = idx
+                elif "公司" in val_str or "Company" in val_str:
+                    comp_col = idx
+                    
+            if id_col == -1:
+                return jsonify({"success": False, "error": "名单 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                
+            for row in list(sheet_dept.iter_rows(min_row=2, values_only=True)):
+                if row[id_col] is None:
+                    continue
+                try:
+                    deli_id = int(float(str(row[id_col]).strip()))
+                except:
+                    continue
+                name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] is not None else ""
+                pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] is not None else ""
+                comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] is not None else ""
+                
+                dept_info[deli_id] = {
+                    "name": name_val,
+                    "position": pos_val,
+                    "company": comp_val
+                }
+                
+            # 解析刷卡记录
+            sheet_summary = None
+            for name in sheet_names:
+                if "部门刷卡" in name or "员工刷卡" in name or "刷卡记录" in name:
+                    sheet_summary = wb[name]
+                    break
+            if sheet_summary is not None:
+                logs.append(f"ℹ️ 使用刷卡记录 Sheet:【{sheet_summary.title}】")
+                r_idx = 0
+                max_r = sheet_summary.max_row
+                while r_idx < max_r:
+                    row_vals = [cell.value for cell in sheet_summary[r_idx + 1]]
+                    is_emp_head = False
+                    emp_id = None
+                    for c_idx, val in enumerate(row_vals):
+                        if val is not None and '工号：' in str(val):
+                            is_emp_head = True
+                            if c_idx + 1 < len(row_vals) and row_vals[c_idx + 1] is not None:
+                                try:
+                                    emp_id = int(float(str(row_vals[c_idx + 1]).strip()))
+                                except:
+                                    pass
+                    if is_emp_head and emp_id is not None:
+                        if r_idx + 3 < max_r:
+                            date_row = [cell.value for cell in sheet_summary[r_idx + 2]]
+                            time_row_1 = [cell.value for cell in sheet_summary[r_idx + 3]]
+                            time_row_2 = [cell.value for cell in sheet_summary[r_idx + 4]]
+                            emp_punches = {}
+                            for c_i in range(1, len(date_row)):
+                                d_val = date_row[c_i]
+                                if d_val is None:
+                                    continue
+                                try:
+                                    date_val = int(float(str(d_val).strip()))
+                                except:
+                                    continue
+                                all_dates.add(date_val)
+                                t1_val = str(time_row_1[c_i]).strip() if time_row_1[c_i] is not None else ""
+                                t2_val = str(time_row_2[c_i]).strip() if time_row_2[c_i] is not None else ""
+                                raw_times = []
+                                if t1_val:
+                                    raw_times.extend(t1_val.split('\n'))
+                                if t2_val:
+                                    raw_times.extend(t2_val.split('\n'))
+                                times = [t.strip() for t in raw_times if t.strip() and ':' in t]
+                                emp_punches[date_val] = times
+                            punch_records[emp_id] = emp_punches
+                        r_idx += 4
+                    else:
+                        r_idx += 1
+            else:
+                logs.append("⚠️ 大表文件中未找到包含'刷卡记录'的 Sheet。")
+                
+        else:
+            # xls 格式
+            rb = xlrd.open_workbook(file_contents=file_bytes)
+            sheet_names = rb.sheet_names()
+            logs.append(f"ℹ️ 包含的 Sheet 列表: {sheet_names}")
+            
+            # 解析部门名单
+            sheet_dept = None
+            for name in sheet_names:
+                if "部门名单" in name or "名单" in name:
+                    sheet_dept = rb.sheet_by_name(name)
+                    break
+            if sheet_dept is None:
+                sheet_dept = rb.sheet_by_index(0)
+                
+            logs.append(f"ℹ️ 使用名单 Sheet:【{sheet_dept.name}】")
+            header_row = sheet_dept.row_values(0)
+            name_col, id_col, pos_col, comp_col = -1, -1, -1, -1
+            for idx, val in enumerate(header_row):
+                if val is None:
+                    continue
+                val_str = str(val).strip()
+                if "姓名" in val_str or "Name" in val_str:
+                    name_col = idx
+                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
+                    id_col = idx
+                elif "职位" in val_str or "Position" in val_str:
+                    pos_col = idx
+                elif "公司" in val_str or "Company" in val_str:
+                    comp_col = idx
+                    
+            if id_col == -1:
+                return jsonify({"success": False, "error": "名单 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                
+            for r in range(1, sheet_dept.nrows):
+                row = sheet_dept.row_values(r)
+                if row[id_col] == '':
+                    continue
+                try:
+                    deli_id = int(float(str(row[id_col]).strip()))
+                except:
+                    continue
+                name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] != '' else ""
+                pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] != '' else ""
+                comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] != '' else ""
+                
+                dept_info[deli_id] = {
+                    "name": name_val,
+                    "position": pos_val,
+                    "company": comp_val
+                }
+                
+            # 解析刷卡记录
+            sheet_summary = None
+            for name in sheet_names:
+                if "部门刷卡" in name or "员工刷卡" in name or "刷卡记录" in name:
+                    sheet_summary = rb.sheet_by_name(name)
+                    break
+            if sheet_summary is None:
+                sheet_summary = rb.sheet_by_index(0)
+                
+            logs.append(f"ℹ️ 使用刷卡记录 Sheet:【{sheet_summary.name}】")
+            r = 4
+            while r < sheet_summary.nrows:
+                row_vals = sheet_summary.row_values(r)
+                is_emp_head = False
+                emp_id = None
+                for col_idx in range(len(row_vals)):
+                    val = str(row_vals[col_idx])
+                    if '工号：' in val:
+                        is_emp_head = True
+                        if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
+                            try:
+                                emp_id = int(float(str(row_vals[col_idx + 1]).strip()))
+                            except:
+                                pass
+                if is_emp_head and emp_id is not None:
+                    if r + 3 < sheet_summary.nrows:
+                        date_row = sheet_summary.row_values(r + 1)
+                        time_row_1 = sheet_summary.row_values(r + 2)
+                        time_row_2 = sheet_summary.row_values(r + 3)
+                        
+                        emp_punches = {}
+                        for c_idx in range(1, len(date_row)):
+                            try:
+                                date_val = int(float(str(date_row[c_idx]).strip()))
+                            except:
+                                continue
+                            all_dates.add(date_val)
+                            t1_val = str(time_row_1[c_idx]).strip()
+                            t2_val = str(time_row_2[c_idx]).strip()
+                            
+                            raw_times = []
+                            if t1_val:
+                                raw_times.extend(t1_val.split('\n'))
+                            if t2_val:
+                                raw_times.extend(t2_val.split('\n'))
+                            times = [t.strip() for t in raw_times if t.strip() and ':' in t]
+                            emp_punches[date_val] = times
+                        punch_records[emp_id] = emp_punches
+                    r += 4
+                else:
+                    r += 1
+                    
+        logs.append(f"✅ 名单中包含 {len(dept_info)} 名员工，刷卡记录扫描到 {len(punch_records)} 名。")
+        
+        # 2. 准备输出工时数据
+        sorted_dates = sorted(list(all_dates))
+        logs.append(f"ℹ️ 日期列序列: {sorted_dates}")
+        
+        if not sorted_dates:
+            return jsonify({"success": False, "error": "考勤记录中没有找到任何有效日期列。", "log": logs}), 400
+            
+        # 3. 写入追加实际工作工时 Sheet
+        if is_xlsx:
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes))
+            if "实际工作工时" in wb.sheetnames:
+                del wb["实际工作工时"]
+            ws_h = wb.create_sheet("实际工作工时")
+            
+            # 设置网格线显示
+            ws_h.views.sheetView[0].showGridLines = True
+            
+            # 写入表头
+            headers = ["工号", "姓名", "职位", "公司"] + [str(d) for d in sorted_dates]
+            ws_h.append(headers)
+            
+            # 格式和样式定义
+            header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
+            header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+            header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            
+            thin_border = Border(
+                left=Side(style='thin', color='D9D9D9'),
+                right=Side(style='thin', color='D9D9D9'),
+                top=Side(style='thin', color='D9D9D9'),
+                bottom=Side(style='thin', color='D9D9D9')
+            )
+            body_font = Font(name="Microsoft YaHei", size=10, color="000000")
+            
+            for col_idx in range(1, len(headers) + 1):
+                cell = ws_h.cell(row=1, column=col_idx)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = header_alignment
+                cell.border = thin_border
+            ws_h.row_dimensions[1].height = 28
+            
+            # 写入员工行
+            sorted_emp_ids = sorted(dept_info.keys())
+            for i, deli_id in enumerate(sorted_emp_ids):
+                row_num = 2 + i
+                emp = dept_info[deli_id]
+                
+                # 写入基本信息
+                ws_h.cell(row=row_num, column=1, value=str(deli_id))
+                ws_h.cell(row=row_num, column=2, value=emp["name"])
+                ws_h.cell(row=row_num, column=3, value=emp["position"])
+                ws_h.cell(row=row_num, column=4, value=emp["company"])
+                
+                # 写入每日工时
+                emp_punches = punch_records.get(deli_id, {})
+                for d_idx, d_val in enumerate(sorted_dates):
+                    times_list = emp_punches.get(d_val, [])
+                    hours_val = calc_work_hours(times_list)
+                    ws_h.cell(row=row_num, column=5 + d_idx, value=hours_val)
+                    
+                # 美化单元格
+                for col_idx in range(1, len(headers) + 1):
+                    cell = ws_h.cell(row=row_num, column=col_idx)
+                    cell.font = body_font
+                    cell.border = thin_border
+                    if col_idx in [1, 2, 3, 4]:
+                        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    else:
+                        cell.alignment = Alignment(horizontal="center", vertical="center")
+                ws_h.row_dimensions[row_num].height = 20
+                
+            # 自动调整列宽
+            for col_idx in range(1, len(headers) + 1):
+                col_letter = get_column_letter(col_idx)
+                max_w = 0
+                for row_num in range(1, ws_h.max_row + 1):
+                    val = ws_h.cell(row=row_num, column=col_idx).value
+                    val_str = str(val or "")
+                    max_w = max(max_w, len(val_str))
+                ws_h.column_dimensions[col_letter].width = max(10, max_w + 3)
+                
+            output = io.BytesIO()
+            wb.save(output)
+            output.seek(0)
+            file_base64 = base64.b64encode(output.read()).decode('utf-8')
+            
+        else:
+            # xls 格式追加 (使用 xlutils.copy)
+            rb = xlrd.open_workbook(file_contents=file_bytes, formatting_info=True)
+            wb_out = xlutils.copy.copy(rb)
+            
+            # xlwt 新增 Sheet
+            ws_h = wb_out.add_sheet("实际工作工时", cell_overwrite_ok=True)
+            
+            # 样式定义
+            font_title = xlwt.Font()
+            font_title.name = "Microsoft YaHei"
+            font_title.bold = True
+            font_title.colour_index = 9 # 白色
+            
+            pattern_title = xlwt.Pattern()
+            pattern_title.pattern = xlwt.Pattern.SOLID_PATTERN
+            pattern_title.pattern_fore_colour = 30 # 靛蓝色
+            
+            align_center = xlwt.Alignment()
+            align_center.horizontal = xlwt.Alignment.HORZ_CENTER
+            align_center.vertical = xlwt.Alignment.VERT_CENTER
+            align_center.wrap = xlwt.Alignment.WRAP_AT_RIGHT
+            
+            borders_thin = xlwt.Borders()
+            borders_thin.left = xlwt.Borders.THIN
+            borders_thin.right = xlwt.Borders.THIN
+            borders_thin.top = xlwt.Borders.THIN
+            borders_thin.bottom = xlwt.Borders.THIN
+            
+            style_header = xlwt.XFStyle()
+            style_header.font = font_title
+            style_header.pattern = pattern_title
+            style_header.alignment = align_center
+            style_header.borders = borders_thin
+            
+            font_body = xlwt.Font()
+            font_body.name = "Microsoft YaHei"
+            font_body.colour_index = 8 # 黑色
+            
+            style_body = xlwt.XFStyle()
+            style_body.font = font_body
+            style_body.alignment = align_center
+            style_body.borders = borders_thin
+            
+            # 写入表头
+            headers = ["工号", "姓名", "职位", "公司"] + [str(d) for d in sorted_dates]
+            for col_idx, h_val in enumerate(headers):
+                ws_h.write(0, col_idx, h_val, style_header)
+                
+            # 写入人员及工时
+            sorted_emp_ids = sorted(dept_info.keys())
+            for r_idx, deli_id in enumerate(sorted_emp_ids):
+                row_num = 1 + r_idx
+                emp = dept_info[deli_id]
+                
+                # 写入基本资料
+                ws_h.write(row_num, 0, str(deli_id), style_body)
+                ws_h.write(row_num, 1, emp["name"], style_body)
+                ws_h.write(row_num, 2, emp["position"], style_body)
+                ws_h.write(row_num, 3, emp["company"], style_body)
+                
+                # 计算并写入每日工时
+                emp_punches = punch_records.get(deli_id, {})
+                for d_idx, d_val in enumerate(sorted_dates):
+                    times_list = emp_punches.get(d_val, [])
+                    hours_val = calc_work_hours(times_list)
+                    
+                    # 强转成字符串或者数字填入
+                    val_to_write = "" if hours_val == "/" else hours_val
+                    ws_h.write(row_num, 4 + d_idx, val_to_write, style_body)
+                    
+            output = io.BytesIO()
+            wb_out.save(output)
+            output.seek(0)
+            file_base64 = base64.b64encode(output.read()).decode('utf-8')
+            
+        logs.append("🎉 成功计算出实际工作工时，并追加至工作簿的“实际工作工时”Sheet中！")
+        return jsonify({
+            "success": True,
+            "filename": f"Attendance_Summary_With_Hours_{uploaded_file.filename}",
+            "file_data": file_base64,
+            "log": logs
+        })
+        
+    except Exception as e:
+        import traceback
+        err_msg = str(e)
+        tb = traceback.format_exc()
+        print(tb)
+        return jsonify({
+            "success": False,
+            "error": f"工时Sheet追加生成失败: {err_msg}",
+            "log": logs
+        }), 500
+
