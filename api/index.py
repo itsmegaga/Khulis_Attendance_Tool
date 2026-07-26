@@ -1951,16 +1951,39 @@ def generate_re_punch_correction():
                 for ideal_t in ideal_punches:
                     ideal_m = time_to_min(ideal_t)
                     
-                    # 寻找最接近的实际打卡点
-                    min_diff = 999999
-                    for act_t in actual_times:
-                        act_m = time_to_min(act_t)
-                        diff = abs(ideal_m - act_m)
-                        if diff < min_diff:
-                            min_diff = diff
-                            
-                    # 若最接近点相差大于 50 分钟，则判定为漏打
-                    if min_diff > 50:
+                    # 判定该理想卡点是否已打卡（采用区间和容差规则）
+                    punched = False
+                    
+                    if ideal_m == 360:  # 06:00 上班卡
+                        # 区间 5:00-6:50 (300 到 410 分钟)
+                        for act_t in actual_times:
+                            act_m = time_to_min(act_t)
+                            if 300 <= act_m <= 410:
+                                punched = True
+                                break
+                    elif ideal_m == 720:  # 12:00 中午下班卡
+                        # 区间 11:10-13:30 (670 到 810 分钟)
+                        for act_t in actual_times:
+                            act_m = time_to_min(act_t)
+                            if 670 <= act_m <= 810:
+                                punched = True
+                                break
+                    elif ideal_m == 900:  # 15:00 下午上班卡
+                        # 区间 13:31-15:50 (811 到 950 分钟)
+                        for act_t in actual_times:
+                            act_m = time_to_min(act_t)
+                            if 811 <= act_m <= 950:
+                                punched = True
+                                break
+                    else:  # 19:00 及之后打卡下班 (理想分钟 ideal_m >= 1140)
+                        # 差值在 50 分钟以内
+                        for act_t in actual_times:
+                            act_m = time_to_min(act_t)
+                            if abs(ideal_m - act_m) <= 50:
+                                punched = True
+                                break
+                                
+                    if not punched:
                         day_missing.append(ideal_t)
                         
                 if len(day_missing) > 0:
@@ -2003,6 +2026,19 @@ def generate_re_punch_correction():
         ws = wb_template[sheet_name_target]
         logs.append(f"📂 成功加载模板 Sheet:【{sheet_name_target}】。开始进行动态行调整与填充...")
         
+        # 备份原本 Row 12 中所有列的官方样式，以此实现所有填充资料格式、字体、字号的 100% 绝对一致
+        col_styles = {}
+        for col in range(1, ws.max_column + 1):
+            c_cell = ws.cell(row=12, column=col)
+            col_styles[col] = {
+                "font": copy.copy(c_cell.font) if c_cell.font else None,
+                "border": copy.copy(c_cell.border) if c_cell.border else None,
+                "fill": copy.copy(c_cell.fill) if c_cell.fill else None,
+                "number_format": copy.copy(c_cell.number_format) if c_cell.number_format else None,
+                "protection": copy.copy(c_cell.protection) if c_cell.protection else None,
+                "alignment": copy.copy(c_cell.alignment) if c_cell.alignment else None,
+            }
+            
         # 获取待填充人员列表
         sorted_deli_ids = sorted(missing_punch_results.keys())
         N = len(sorted_deli_ids)
@@ -2088,6 +2124,18 @@ def generate_re_punch_correction():
             target_row = 12 + i
             emp_data = missing_punch_results[deli_id]
             
+            # 先对整行 1 至 max_column 的每个单元格强制套用备份的样式，确保字体字号、边框和填充色完全相同
+            for col in range(1, ws.max_column + 1):
+                cell = ws.cell(row=target_row, column=col)
+                st = col_styles.get(col)
+                if st:
+                    if st["font"]: cell.font = copy.copy(st["font"])
+                    if st["border"]: cell.border = copy.copy(st["border"])
+                    if st["fill"]: cell.fill = copy.copy(st["fill"])
+                    if st["number_format"]: cell.number_format = copy.copy(st["number_format"])
+                    if st["protection"]: cell.protection = copy.copy(st["protection"])
+                    if st["alignment"]: cell.alignment = copy.copy(st["alignment"])
+            
             # A列 (序号)
             ws.cell(row=target_row, column=1, value=i+1)
             # B列 (姓名)
@@ -2099,7 +2147,7 @@ def generate_re_punch_correction():
             # E列 (公司)
             ws.cell(row=target_row, column=5, value=emp_data["company"])
             
-            # 设置基本信息的对齐方式
+            # 设置基本信息的对齐方式（保留备份的字体样式，微调 alignment）
             for col_c in range(1, 6):
                 cell_c = ws.cell(row=target_row, column=col_c)
                 if col_c == 2:
@@ -2115,7 +2163,7 @@ def generate_re_punch_correction():
                     punch_str = "\n".join(punches)
                     ws.cell(row=target_row, column=col_target, value=punch_str)
                     
-                    # 样式适配：设置该格自动换行和居中对齐
+                    # 样式适配：设置该格自动换行和居中对齐，同时由于前面套用了样式，字体字号与原表 100% 相同
                     ws.cell(row=target_row, column=col_target).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
                     
             # 自动调整行高，防止多行换行时被折叠看不清
