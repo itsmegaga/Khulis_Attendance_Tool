@@ -1959,8 +1959,8 @@ def generate_re_punch_correction():
                         if diff < min_diff:
                             min_diff = diff
                             
-                    # 若最接近点相差大于 30 分钟，则判定为漏打
-                    if min_diff > 30:
+                    # 若最接近点相差大于 50 分钟，则判定为漏打
+                    if min_diff > 50:
                         day_missing.append(ideal_t)
                         
                 if len(day_missing) > 0:
@@ -2026,19 +2026,49 @@ def generate_re_punch_correction():
                     dest_cell.alignment = copy.copy(src_cell.alignment)
                     
         # 动态增删行
+        offset = N - original_rows  # N - 13
+        
+        # 备份并从表中移出 26 行及以后的合并单元格（因为移动行时 openpyxl 无法智能平移它们，导致损坏）
+        merged_to_move = []
+        for r in list(ws.merged_cells.ranges):
+            if r.min_row >= 26:
+                merged_to_move.append(r)
+                
+        for r in merged_to_move:
+            ws.merged_cells.remove(r)
+            
+        # 备份并移出 26 行及以后的行高
+        row_heights = {}
+        for r in range(26, ws.max_row + 1):
+            if ws.row_dimensions[r].height is not None:
+                row_heights[r] = ws.row_dimensions[r].height
+                
         if N > original_rows:
             # 需要在第 24 行后插入多余的行
-            ws.insert_rows(25, N - original_rows)
+            ws.insert_rows(25, offset)
             for r_idx in range(25, 12 + N):
                 # 以原始模板第 12 行为模板进行样式克隆
                 copy_row_style(ws, 12, r_idx)
-            logs.append(f"➕ 检测到待补卡人员为 {N} 人，多于模板预留的 13 人。成功自动插入并美化 {N - original_rows} 行。")
+            logs.append(f"➕ 检测到待补卡人员为 {N} 人，多于模板预留的 13 人。成功自动插入并美化 {offset} 行。")
         elif N < original_rows:
             # 删除第 12 + N 行起的空白行
-            ws.delete_rows(12 + N, original_rows - N)
-            logs.append(f"➖ 检测到待补卡人员为 {N} 人，少于模板预留的 13 人。成功自动物理删减 {original_rows - N} 行多余空白，精简排版。")
+            # 待删除的行数是 -offset
+            ws.delete_rows(12 + N, -offset)
+            logs.append(f"➖ 检测到待补卡人员为 {N} 人，少于模板预留的 13 人。成功自动物理删减 {-offset} 行多余空白，精简排版。")
         else:
             logs.append(f"ℹ️ 检测到待补卡人员正好为 13 人，保持原始模板预留行，直接填充。")
+            
+        # 恢复并平移 26 行及以后的行高配置
+        for r in list(row_heights.keys()):
+            ws.row_dimensions[r].height = None
+        for r, h in row_heights.items():
+            ws.row_dimensions[r + offset].height = h
+            
+        # 恢复并平移 26 行及以后的合并单元格配置
+        for r in merged_to_move:
+            new_coord = f"{get_column_letter(r.min_col)}{r.min_row + offset}:{get_column_letter(r.max_col)}{r.max_row + offset}"
+            ws.merge_cells(new_coord)
+            
             
         # 填充日期列索引
         # 表头日期行是第 11 行 (Row 11)
