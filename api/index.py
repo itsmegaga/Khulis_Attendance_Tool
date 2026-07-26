@@ -2224,19 +2224,29 @@ def append_work_hours_sheet():
             logs.append(f"ℹ️ 使用名单 Sheet:【{sheet_dept.title}】")
             # 搜索表头
             header_row = [cell.value for cell in sheet_dept[1]]
-            name_col, id_col, pos_col, comp_col = -1, -1, -1, -1
+            no_col, name_col, pos_col, iqama_col, comp_col, dept_col, team_col, id_col, remark_col = -1, -1, -1, -1, -1, -1, -1, -1, -1
             for idx, val in enumerate(header_row):
                 if val is None:
                     continue
                 val_str = str(val).strip()
-                if "姓名" in val_str or "Name" in val_str:
+                if "序号" in val_str or "No" in val_str:
+                    no_col = idx
+                elif "姓名" in val_str or "Name" in val_str:
                     name_col = idx
-                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
-                    id_col = idx
                 elif "职位" in val_str or "Position" in val_str:
                     pos_col = idx
+                elif "沙特居留证" in val_str or "IQAMA" in val_str or "居留证" in val_str:
+                    iqama_col = idx
                 elif "公司" in val_str or "Company" in val_str:
                     comp_col = idx
+                elif "部门" in val_str or "Department" in val_str:
+                    dept_col = idx
+                elif "班组" in val_str or "Team" in val_str:
+                    team_col = idx
+                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
+                    id_col = idx
+                elif "备注" in val_str or "Remark" in val_str:
+                    remark_col = idx
                     
             if id_col == -1:
                 return jsonify({"success": False, "error": "名单 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
@@ -2248,14 +2258,30 @@ def append_work_hours_sheet():
                     deli_id = int(float(str(row[id_col]).strip()))
                 except:
                     continue
+                no_val = str(row[no_col]).strip() if no_col != -1 and row[no_col] is not None else ""
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] is not None else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] is not None else ""
+                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] is not None else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] is not None else ""
+                dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] is not None else ""
+                team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] is not None else ""
+                remark_val = str(row[remark_col]).strip() if remark_col != -1 and row[remark_col] is not None else ""
                 
+                if iqama_val.endswith('.0'):
+                    iqama_val = iqama_val[:-2]
+                if no_val.endswith('.0'):
+                    no_val = no_val[:-2]
+                    
                 dept_info[deli_id] = {
+                    "no": no_val,
                     "name": name_val,
                     "position": pos_val,
-                    "company": comp_val
+                    "iqama": iqama_val,
+                    "company": comp_val,
+                    "department": dept_val,
+                    "team": team_val,
+                    "deli_id": deli_id,
+                    "remark": remark_val
                 }
                 
             # 解析刷卡记录
@@ -2328,19 +2354,29 @@ def append_work_hours_sheet():
                 
             logs.append(f"ℹ️ 使用名单 Sheet:【{sheet_dept.name}】")
             header_row = sheet_dept.row_values(0)
-            name_col, id_col, pos_col, comp_col = -1, -1, -1, -1
+            no_col, name_col, pos_col, iqama_col, comp_col, dept_col, team_col, id_col, remark_col = -1, -1, -1, -1, -1, -1, -1, -1, -1
             for idx, val in enumerate(header_row):
                 if val is None:
                     continue
                 val_str = str(val).strip()
-                if "姓名" in val_str or "Name" in val_str:
+                if "序号" in val_str or "No" in val_str:
+                    no_col = idx
+                elif "姓名" in val_str or "Name" in val_str:
                     name_col = idx
-                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
-                    id_col = idx
                 elif "职位" in val_str or "Position" in val_str:
                     pos_col = idx
+                elif "沙特居留证" in val_str or "IQAMA" in val_str or "居留证" in val_str:
+                    iqama_col = idx
                 elif "公司" in val_str or "Company" in val_str:
                     comp_col = idx
+                elif "部门" in val_str or "Department" in val_str:
+                    dept_col = idx
+                elif "班组" in val_str or "Team" in val_str:
+                    team_col = idx
+                elif "工号" in val_str or "Deli" in val_str or "ID" in val_str:
+                    id_col = idx
+                elif "备注" in val_str or "Remark" in val_str:
+                    remark_col = idx
                     
             if id_col == -1:
                 return jsonify({"success": False, "error": "名单 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
@@ -2353,14 +2389,30 @@ def append_work_hours_sheet():
                     deli_id = int(float(str(row[id_col]).strip()))
                 except:
                     continue
+                no_val = str(row[no_col]).strip() if no_col != -1 and row[no_col] != '' else ""
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] != '' else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] != '' else ""
+                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] != '' else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] != '' else ""
+                dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] != '' else ""
+                team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] != '' else ""
+                remark_val = str(row[remark_col]).strip() if remark_col != -1 and row[remark_col] != '' else ""
                 
+                if iqama_val.endswith('.0'):
+                    iqama_val = iqama_val[:-2]
+                if no_val.endswith('.0'):
+                    no_val = no_val[:-2]
+                    
                 dept_info[deli_id] = {
+                    "no": no_val,
                     "name": name_val,
                     "position": pos_val,
-                    "company": comp_val
+                    "iqama": iqama_val,
+                    "company": comp_val,
+                    "department": dept_val,
+                    "team": team_val,
+                    "deli_id": deli_id,
+                    "remark": remark_val
                 }
                 
             # 解析刷卡记录
@@ -2434,60 +2486,98 @@ def append_work_hours_sheet():
             # 设置网格线显示
             ws_h.views.sheetView[0].showGridLines = True
             
-            # 写入表头
-            headers = ["工号", "姓名", "职位", "公司"] + [str(d) for d in sorted_dates]
-            ws_h.append(headers)
+            # 备份部门名单第一行（表头，列 1 到 9）的单元格样式
+            dept_header_styles = {}
+            for c_col in range(1, 10):
+                src_c = sheet_dept.cell(row=1, column=c_col)
+                dept_header_styles[c_col] = {
+                    "font": copy.copy(src_c.font) if src_c.font else None,
+                    "border": copy.copy(src_c.border) if src_c.border else None,
+                    "fill": copy.copy(src_c.fill) if src_c.fill else None,
+                    "number_format": copy.copy(src_c.number_format) if src_c.number_format else None,
+                    "alignment": copy.copy(src_c.alignment) if src_c.alignment else None,
+                }
+            # 备份第二行（数据，列 1 到 9）的样式
+            dept_body_styles = {}
+            for c_col in range(1, 10):
+                src_c = sheet_dept.cell(row=2, column=c_col)
+                dept_body_styles[c_col] = {
+                    "font": copy.copy(src_c.font) if src_c.font else None,
+                    "border": copy.copy(src_c.border) if src_c.border else None,
+                    "fill": copy.copy(src_c.fill) if src_c.fill else None,
+                    "number_format": copy.copy(src_c.number_format) if src_c.number_format else None,
+                    "alignment": copy.copy(src_c.alignment) if src_c.alignment else None,
+                }
             
-            # 格式和样式定义
-            header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
-            header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
-            header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            # 表头九列加上日期列插入到工号（第8列）后：
+            # 1: 序号, 2: 姓名, 3: 职位, 4: 居留证, 5: 公司, 6: 部门, 7: 班组, 8: 工号, 9..8+M: 日期, 8+M+1: 备注
+            headers = [
+                '序号\nNo', '姓名\nName', '职位\nPosition', '沙特居留证\nIQAMA', 
+                '公司\nCompany', '部门\nDepartment', '班组\nTeam', '工号\nDeli ID'
+            ] + [str(d) for d in sorted_dates] + ['备注\nRemark']
             
-            thin_border = Border(
-                left=Side(style='thin', color='D9D9D9'),
-                right=Side(style='thin', color='D9D9D9'),
-                top=Side(style='thin', color='D9D9D9'),
-                bottom=Side(style='thin', color='D9D9D9')
-            )
-            body_font = Font(name="Microsoft YaHei", size=10, color="000000")
-            
+            # 写入表头与样式应用
             for col_idx in range(1, len(headers) + 1):
-                cell = ws_h.cell(row=1, column=col_idx)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = header_alignment
-                cell.border = thin_border
-            ws_h.row_dimensions[1].height = 28
+                cell = ws_h.cell(row=1, column=col_idx, value=headers[col_idx - 1])
+                
+                # 应用对应的表头样式
+                if col_idx <= 8:
+                    st = dept_header_styles.get(col_idx)
+                elif col_idx < len(headers):
+                    st = dept_header_styles.get(8) # 应用原本工号的表头样式
+                else:
+                    st = dept_header_styles.get(9) # 应用原本备注的表头样式
+                    
+                if st:
+                    if st["font"]: cell.font = copy.copy(st["font"])
+                    if st["border"]: cell.border = copy.copy(st["border"])
+                    if st["fill"]: cell.fill = copy.copy(st["fill"])
+                    if st["number_format"]: cell.number_format = copy.copy(st["number_format"])
+                    if st["alignment"]: cell.alignment = copy.copy(st["alignment"])
+            ws_h.row_dimensions[1].height = sheet_dept.row_dimensions[1].height or 28
             
-            # 写入员工行
+            # 写入人员数据行
             sorted_emp_ids = sorted(dept_info.keys())
             for i, deli_id in enumerate(sorted_emp_ids):
                 row_num = 2 + i
                 emp = dept_info[deli_id]
                 
-                # 写入基本信息
-                ws_h.cell(row=row_num, column=1, value=str(deli_id))
-                ws_h.cell(row=row_num, column=2, value=emp["name"])
-                ws_h.cell(row=row_num, column=3, value=emp["position"])
-                ws_h.cell(row=row_num, column=4, value=emp["company"])
+                # 基本资料列（1-8列值）
+                base_vals = [emp["no"], emp["name"], emp["position"], emp["iqama"], emp["company"], emp["department"], emp["team"], str(emp["deli_id"])]
                 
-                # 写入每日工时
-                emp_punches = punch_records.get(deli_id, {})
-                for d_idx, d_val in enumerate(sorted_dates):
-                    times_list = emp_punches.get(d_val, [])
-                    hours_val = calc_work_hours(times_list)
-                    ws_h.cell(row=row_num, column=5 + d_idx, value=hours_val)
-                    
-                # 美化单元格
+                # 循环写入当前列
                 for col_idx in range(1, len(headers) + 1):
                     cell = ws_h.cell(row=row_num, column=col_idx)
-                    cell.font = body_font
-                    cell.border = thin_border
-                    if col_idx in [1, 2, 3, 4]:
-                        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    
+                    if col_idx <= 8:
+                        cell.value = base_vals[col_idx - 1]
+                        st = dept_body_styles.get(col_idx)
+                    elif col_idx < len(headers):
+                        # 日期工时列
+                        d_val = sorted_dates[col_idx - 9]
+                        emp_punches = punch_records.get(deli_id, {})
+                        times_list = emp_punches.get(d_val, [])
+                        hours_val = calc_work_hours(times_list)
+                        cell.value = "" if hours_val == "/" else hours_val
+                        st = dept_body_styles.get(8) # 借用工号列样式
                     else:
+                        # 备注列
+                        cell.value = emp["remark"]
+                        st = dept_body_styles.get(9)
+                        
+                    # 应用备份样式
+                    if st:
+                        if st["font"]: cell.font = copy.copy(st["font"])
+                        if st["border"]: cell.border = copy.copy(st["border"])
+                        if st["fill"]: cell.fill = copy.copy(st["fill"])
+                        if st["number_format"]: cell.number_format = copy.copy(st["number_format"])
+                        if st["alignment"]: cell.alignment = copy.copy(st["alignment"])
+                        
+                    # 微调考勤列与数值列为居中对齐
+                    if col_idx > 8 and col_idx < len(headers):
                         cell.alignment = Alignment(horizontal="center", vertical="center")
-                ws_h.row_dimensions[row_num].height = 20
+                        
+                ws_h.row_dimensions[row_num].height = sheet_dept.row_dimensions[2].height or 20
                 
             # 自动调整列宽
             for col_idx in range(1, len(headers) + 1):
@@ -2548,8 +2638,12 @@ def append_work_hours_sheet():
             style_body.alignment = align_center
             style_body.borders = borders_thin
             
-            # 写入表头
-            headers = ["工号", "姓名", "职位", "公司"] + [str(d) for d in sorted_dates]
+            # 表头九列加上日期列插入到工号（第8列）后：
+            headers = [
+                '序号\nNo', '姓名\nName', '职位\nPosition', '沙特居留证\nIQAMA', 
+                '公司\nCompany', '部门\nDepartment', '班组\nTeam', '工号\nDeli ID'
+            ] + [str(d) for d in sorted_dates] + ['备注\nRemark']
+            
             for col_idx, h_val in enumerate(headers):
                 ws_h.write(0, col_idx, h_val, style_header)
                 
@@ -2559,22 +2653,27 @@ def append_work_hours_sheet():
                 row_num = 1 + r_idx
                 emp = dept_info[deli_id]
                 
-                # 写入基本资料
-                ws_h.write(row_num, 0, str(deli_id), style_body)
+                # 写入前 8 列基本资料
+                ws_h.write(row_num, 0, emp["no"], style_body)
                 ws_h.write(row_num, 1, emp["name"], style_body)
                 ws_h.write(row_num, 2, emp["position"], style_body)
-                ws_h.write(row_num, 3, emp["company"], style_body)
+                ws_h.write(row_num, 3, emp["iqama"], style_body)
+                ws_h.write(row_num, 4, emp["company"], style_body)
+                ws_h.write(row_num, 5, emp["department"], style_body)
+                ws_h.write(row_num, 6, emp["team"], style_body)
+                ws_h.write(row_num, 7, str(emp["deli_id"]), style_body)
                 
-                # 计算并写入每日工时
+                # 计算并写入每日工时列 (8 到 7+len(dates))
                 emp_punches = punch_records.get(deli_id, {})
                 for d_idx, d_val in enumerate(sorted_dates):
                     times_list = emp_punches.get(d_val, [])
                     hours_val = calc_work_hours(times_list)
-                    
-                    # 强转成字符串或者数字填入
                     val_to_write = "" if hours_val == "/" else hours_val
-                    ws_h.write(row_num, 4 + d_idx, val_to_write, style_body)
+                    ws_h.write(row_num, 8 + d_idx, val_to_write, style_body)
                     
+                # 写入最后一列：备注
+                ws_h.write(row_num, 8 + len(sorted_dates), emp["remark"], style_body)
+                
             output = io.BytesIO()
             wb_out.save(output)
             output.seek(0)
