@@ -2605,6 +2605,16 @@ def append_work_hours_sheet():
             style_body.alignment = align_center
             style_body.borders = borders_thin
             
+            # 专为姓名列提供靠左对齐的格式
+            align_left = xlwt.Alignment()
+            align_left.horizontal = xlwt.Alignment.HORZ_LEFT
+            align_left.vertical = xlwt.Alignment.VERT_CENTER
+            
+            style_body_left = xlwt.XFStyle()
+            style_body_left.font = font_body
+            style_body_left.alignment = align_left
+            style_body_left.borders = borders_thin
+            
             # 表头九列加上日期列插入到工号（第8列）后：
             headers = [
                 '序号\nNo', '姓名\nName', '职位\nPosition', '沙特居留证\nIQAMA', 
