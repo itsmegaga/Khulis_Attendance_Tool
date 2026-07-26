@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>补卡申请自动生成 - 考勤核查及优化系统</title>
+    <meta name="description" content="智能对比实际工作时间与实际刷卡记录，自动反推漏打卡时间点，自适应增删行并无缝复刻表格边框格式，生成标准部门补卡申请表。">
+    <link rel="stylesheet" href="style.css">
+    <script src="re_punch.js" defer></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-glow"></div>
+    <div class="app-container" style="max-width: 100%; width: 100%; padding: 40px 30px;">
+        <!-- 头部 LOGO 与导航栏 -->
+        <header class="app-header">
+            <div class="header-main">
+                <div class="logo-area">
+                    <span class="logo-icon">📄</span>
+                    <h1>考勤核查及优化系统</h1>
+                </div>
+                <nav class="app-nav">
+                    <a href="index.html" class="nav-link">✏️ 考勤核查生成</a>
+                    <a href="merge.html" class="nav-link">🗂️ 多表合并汇总</a>
+                    <a href="verify.html" class="nav-link">🔍 部门名单核对</a>
+                    <a href="verify_hours.html" class="nav-link">📋 考勤工时核实</a>
+                    <a href="calc_hours.html" class="nav-link">⌛ 刷卡计算工时</a>
+                    <a href="re_punch.html" class="nav-link active">📄 补卡申请生成</a>
+                </nav>
+            </div>
+            <p class="subtitle">智能比对工时与原始打卡记录，自动识别漏打卡，生成排版精致的补卡申请表</p>
+        </header>
+
+        <!-- 主体区域 -->
+        <main class="app-main">
+            <!-- 左侧：说明与规则看板 -->
+            <section class="rules-card glass">
+                <h2>💡 自动补卡生成机制</h2>
+                <p class="rules-intro">系统通过关联“实际工时”与“实际打卡记录”，按照以下核心考勤排班逻辑进行漏卡推测与申请表排版：</p>
+                <ul class="rules-list">
+                    <li>
+                        <strong>🕒 理想考勤打卡反推：</strong>
+                        根据当天的实际工作工时 $H$，反推员工当天在排班规则（上午 6:00-12:00，下午 15:00-19:00 及加班）下，<b>理想应该打卡的时间点列表</b>（包含上下班和加班卡）。
+                    </li>
+                    <li>
+                        <strong>🔍 漏打卡智能定位 (30分钟阈值)：</strong>
+                        将当天的理想卡点与该员工的实际刷卡记录点进行比对，若某个理想卡点在实际刷卡中<b>找不到时间差在 30 分钟以内</b>的点，判定为该卡漏打，自动提取为补卡时间点。
+                    </li>
+                    <li>
+                        <strong>✍️ 补卡单表格动态排版 (Borders Safe)：</strong>
+                        自动加载内置补卡模板（<code>[Template] Khulis Project Attendance Re Punch Correction Application Form.xlsx</code>）中的“补卡表（部门）”：
+                        <br>• <b>基本信息填充</b>：自第 12 行起，填充员工姓名、工号、职位和公司。
+                        <br>• <b>动态行列自适应</b>：补卡人数多于预留行（13人）时，系统自动向下插行并<b>完美复制表格线、边框和字体样式</b>；少于 13 人时自动物理删除空白数据行，使底部的参考规则及签名区紧凑上移。
+                    </li>
+                    <li>
+                        <strong>📅 缺卡多打合并：</strong>
+                        根据行 11 上的日历日期标题，定位对应的日期列。若当天有多于一次缺卡，系统使用换行符 <code>\n</code> 拼接并合并写入单元格。
+                    </li>
+                </ul>
+
+                <div class="warning-banner">
+                    <span class="warning-icon">⚠️</span>
+                    <div class="warning-text">
+                        <strong>上传说明：</strong>
+                        <br>1. 实际工作时间表必须包含 <code>实际工作工时</code> (或 <code>实际工作时间</code>) Sheet，且含有 Deli ID 列与 16-15 日的工时。
+                        <br>2. 考勤记录汇总表必须包含 <code>部门刷卡记录汇总表</code> Sheet。
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右侧：控制区域 -->
+            <section class="control-card glass">
+                <!-- 第一步：上传两个文件 -->
+                <div class="step-box active" id="step1">
+                    <div class="step-header">
+                        <span class="step-num">1</span>
+                        <h3>上传比对所需的两个文件</h3>
+                    </div>
+                    <div class="step-body" style="display: flex; flex-direction: column; gap: 15px;">
+                        <!-- 上传实际工作工时表 -->
+                        <div class="upload-drag-area" id="dropZoneHours" style="padding: 20px;">
+                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">📅</span>
+                            <p class="drag-text" style="font-size: 13px;">上传 <strong>实际工作时间表 (.xls / .xlsx)</strong></p>
+                            <span class="file-name-preview" id="hoursFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
+                            <input type="file" id="fileHours" accept=".xlsx,.xls" style="display: none;">
+                        </div>
+
+                        <!-- 上传考勤汇总表 -->
+                        <div class="upload-drag-area" id="dropZoneSummary" style="padding: 20px;">
+                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">🗂️</span>
+                            <p class="drag-text" style="font-size: 13px;">上传 <strong>考勤记录汇总大表 (.xls)</strong></p>
+                            <span class="file-name-preview" id="summaryFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
+                            <input type="file" id="fileSummary" accept=".xls" style="display: none;">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 第二步：生成与下载 -->
+                <div class="step-box active" id="step2">
+                    <div class="step-header">
+                        <span class="step-num">2</span>
+                        <h3>开始智能推测并生成补卡表</h3>
+                    </div>
+                    <div class="step-body">
+                        <!-- 按钮区域 -->
+                        <button class="btn btn-primary" id="generateBtn" disabled>
+                            <span class="btn-icon">⚙️</span> 开始比对并自动生成
+                        </button>
+
+                        <!-- 加载与处理进度 -->
+                        <div class="progress-container" id="progressContainer" style="display: none;">
+                            <div class="progress-bar-wrapper">
+                                <div class="progress-bar-fill" id="progressBarFill"></div>
+                            </div>
+                            <span class="progress-status" id="progressStatus">正在等待处理...</span>
+                        </div>
+
+                        <!-- 运行日志输出 -->
+                        <div class="console-box" id="consoleBox" style="display: none;">
+                            <div class="console-header">
+                                <span>💻 补卡推测处理日志</span>
+                                <button class="console-clear-btn" id="consoleToggle">折叠</button>
+                            </div>
+                            <div class="console-content" id="consoleContent"></div>
+                        </div>
+
+                        <!-- 结果下载 -->
+                        <div class="result-area" id="resultArea" style="display: none;">
+                            <div class="success-banner">
+                                <span class="success-icon">🎉</span>
+                                <div class="success-info">
+                                    <h4>补卡申请表自动生成完成！</h4>
+                                    <p>已动态自适应格式排版，并填充生成标准的部门补卡申请表。</p>
+                                </div>
+                            </div>
+                            <button class="btn btn-success" id="downloadResultBtn">
+                                <span class="btn-icon">💾</span> 立即下载补卡申请表 (.xlsx)
+                            </button>
+                        </div>
+
+                        <!-- 错误看板 -->
+                        <div class="error-banner" id="errorBanner" style="display: none;">
+                            <span class="error-icon">❌</span>
+                            <span class="error-msg" id="errorMsg">比对生成失败，请检查上传的文件内容。</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="app-footer">
+            <p></p>
+        </footer>
+    </div>
+</body>
+</html>
