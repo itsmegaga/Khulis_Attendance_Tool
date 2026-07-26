@@ -2533,7 +2533,14 @@ def append_work_hours_sheet():
                     if st["border"]: cell.border = copy.copy(st["border"])
                     if st["fill"]: cell.fill = copy.copy(st["fill"])
                     if st["number_format"]: cell.number_format = copy.copy(st["number_format"])
-                    if st["alignment"]: cell.alignment = copy.copy(st["alignment"])
+                    if st["alignment"]:
+                        # 确保完全继承对齐并支持换行
+                        orig_align = st["alignment"]
+                        cell.alignment = Alignment(
+                            horizontal=orig_align.horizontal or "center",
+                            vertical=orig_align.vertical or "center",
+                            wrap_text=True
+                        )
             ws_h.row_dimensions[1].height = sheet_dept.row_dimensions[1].height or 28
             
             # 写入人员数据行
@@ -2602,15 +2609,16 @@ def append_work_hours_sheet():
             # xlwt 新增 Sheet
             ws_h = wb_out.add_sheet("实际工作工时", cell_overwrite_ok=True)
             
-            # 样式定义
+            # 样式定义 (像素级对齐原表“部门名单”表头：宋体 10pt、不加粗、水平/垂直居中、灰色 22 填充底色)
             font_title = xlwt.Font()
-            font_title.name = "Microsoft YaHei"
-            font_title.bold = True
-            font_title.colour_index = 9 # 白色
+            font_title.name = "宋体"
+            font_title.height = 200  # 10pt
+            font_title.bold = False
+            font_title.colour_index = 8  # 黑色字
             
             pattern_title = xlwt.Pattern()
             pattern_title.pattern = xlwt.Pattern.SOLID_PATTERN
-            pattern_title.pattern_fore_colour = 30 # 靛蓝色
+            pattern_title.pattern_fore_colour = 22  # 灰色底
             
             align_center = xlwt.Alignment()
             align_center.horizontal = xlwt.Alignment.HORZ_CENTER
@@ -2630,8 +2638,9 @@ def append_work_hours_sheet():
             style_header.borders = borders_thin
             
             font_body = xlwt.Font()
-            font_body.name = "Microsoft YaHei"
-            font_body.colour_index = 8 # 黑色
+            font_body.name = "宋体"
+            font_body.height = 200  # 10pt
+            font_body.colour_index = 8  # 黑色字
             
             style_body = xlwt.XFStyle()
             style_body.font = font_body
