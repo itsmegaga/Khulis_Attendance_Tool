@@ -4716,14 +4716,14 @@ export default function Salary({
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button 
                   className="btn btn-primary"
-                  onClick={handleSaveCalculationDb}
+                  onClick={saveDatabaseToLocal}
                   style={{ padding: '5px 14px', fontSize: '0.78rem' }}
                 >
                   💾 同步并保存基础数据库改动
                 </button>
                 <button 
                   className="btn btn-secondary"
-                  onClick={handleCancelCalculationDb}
+                  onClick={discardDatabaseChanges}
                   style={{ padding: '5px 14px', fontSize: '0.78rem' }}
                 >
                   放弃改动
