@@ -657,9 +657,33 @@ export default function Salary({
         if (!wsAtt) wsAtt = workbook.worksheets[0];
         
         const attMap = {};
+        
+        // 动态扫描第三行表头以识别列索引，防止 31 号等有无导致列漂移
+        const headerRow = wsAtt.getRow(3);
+        let iqamaCol = 5;
+        let actualHCol = 38;
+        let normalHCol = 43;
+        let absentDaysCol = 46;
+        let leaveDaysCol = 47;
+
+        for (let c = 1; c <= wsAtt.columnCount; c++) {
+          const val = getCellValueAsString(headerRow.getCell(c)).trim().toLowerCase();
+          if (val.includes('iqama')) {
+            iqamaCol = c;
+          } else if (val.includes('actual') && val.includes('work') && val.includes('hour')) {
+            actualHCol = c;
+          } else if (val.includes('normal') && val.includes('work') && val.includes('hour')) {
+            normalHCol = c;
+          } else if (val.includes('absent')) {
+            absentDaysCol = c;
+          } else if (val.includes('leave')) {
+            leaveDaysCol = c;
+          }
+        }
+
         wsAtt.eachRow((row, rowNumber) => {
           if (rowNumber < 3) return; // 略过表头
-          const iqamaRaw = getCellValueAsString(row.getCell(5)).trim();
+          const iqamaRaw = getCellValueAsString(row.getCell(iqamaCol)).trim();
           if (!iqamaRaw) return;
           
           let iqamaStr = '';
@@ -676,13 +700,14 @@ export default function Salary({
             return isNaN(val) ? 0 : val;
           };
 
-          const actualH = getNum(38); // 实际总工时是第 38 列（Actual Work Hours）
-          const normalH = getNum(43) || 10; // 每日正班工时是第 43 列（Normal Work Hours）
-          const absentDays = getNum(46); // 旷工天数是第 46 列（Absent Days）
-          const leaveDays = getNum(47); // 请假天数是第 47 列（Leave Days）
+          const actualH = getNum(actualHCol);
+          const normalH = getNum(normalHCol) || 10;
+          const absentDays = getNum(absentDaysCol);
+          const leaveDays = getNum(leaveDaysCol);
           
           const daysDetail = [];
-          for (let c = 8; c <= 37; c++) { // 16号到次月15号对应的是 8 到 37 列
+          // 从第 8 列起，动态打卡到实际工作工时前一列
+          for (let c = 8; c < actualHCol; c++) {
             daysDetail.push(row.getCell(c).value);
           }
           
@@ -1616,9 +1641,33 @@ export default function Salary({
         if (!wsAtt) wsAtt = workbook.worksheets[0];
         
         const attMap = {};
+        
+        // 动态扫描第三行表头以识别列索引，防止 31 号等有无导致列漂移
+        const headerRow = wsAtt.getRow(3);
+        let iqamaCol = 5;
+        let actualHCol = 38;
+        let normalHCol = 43;
+        let absentDaysCol = 46;
+        let leaveDaysCol = 47;
+
+        for (let c = 1; c <= wsAtt.columnCount; c++) {
+          const val = getCellValueAsString(headerRow.getCell(c)).trim().toLowerCase();
+          if (val.includes('iqama')) {
+            iqamaCol = c;
+          } else if (val.includes('actual') && val.includes('work') && val.includes('hour')) {
+            actualHCol = c;
+          } else if (val.includes('normal') && val.includes('work') && val.includes('hour')) {
+            normalHCol = c;
+          } else if (val.includes('absent')) {
+            absentDaysCol = c;
+          } else if (val.includes('leave')) {
+            leaveDaysCol = c;
+          }
+        }
+
         wsAtt.eachRow((row, rowNumber) => {
           if (rowNumber < 3) return;
-          const iqamaRaw = getCellValueAsString(row.getCell(5)).trim();
+          const iqamaRaw = getCellValueAsString(row.getCell(iqamaCol)).trim();
           if (!iqamaRaw) return;
           
           let iqamaStr = '';
@@ -1635,13 +1684,14 @@ export default function Salary({
             return isNaN(val) ? 0 : val;
           };
 
-          const actualH = getNum(38); // 实际总工时是第 38 列（Actual Work Hours）
-          const normalH = getNum(43) || 10; // 每日正班工时是第 43 列（Normal Work Hours）
-          const absentDays = getNum(46); // 旷工天数是第 46 列（Absent Days）
-          const leaveDays = getNum(47); // 请假天数是第 47 列（Leave Days）
+          const actualH = getNum(actualHCol);
+          const normalH = getNum(normalHCol) || 10;
+          const absentDays = getNum(absentDaysCol);
+          const leaveDays = getNum(leaveDaysCol);
           
           const daysDetail = [];
-          for (let c = 8; c <= 37; c++) { // 16号到次月15号对应的是 8 到 37 列
+          // 从第 8 列起，动态打卡到实际工作工时前一列
+          for (let c = 8; c < actualHCol; c++) {
             daysDetail.push(row.getCell(c).value);
           }
           
