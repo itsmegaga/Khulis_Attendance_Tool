@@ -99,6 +99,95 @@ export default function Salary({
 }) {
   const [activeSubTab, setActiveSubTab] = useState('charts'); // 'charts' | 'table' | 'calculator'
 
+  // 导出默认薪资配置表模板 (对应基础配置数据库覆盖导入)
+  const downloadDefaultSalaryTemplate = () => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('GPEC工资标准库');
+
+      // 1. 设置表头样式 (前 3 行作为表头区，数据第 4 行开始)
+      worksheet.mergeCells('A1:AC2');
+      const titleCell = worksheet.getCell('A1');
+      titleCell.value = 'GPEC 外籍人员基本薪酬库导入模板 (第4行开始填报，勿删空姓名/IQAMA/基本工资)';
+      titleCell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'B94B32' } }; //品牌赤陶红
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      // 第三行具体表头
+      const headers = {
+        1: 'No.',
+        2: '姓名 (Name)',
+        3: '职务 (Position)',
+        4: 'IQAMA 号 (Iqama No.)',
+        10: '基本工资 (Basic)',
+        11: '绩效奖金 (Performance)',
+        12: '住房补贴 (Housing)',
+        13: '伙食补贴 (Food)',
+        14: '其他补贴 (Other)',
+        25: '备注 (Remark)',
+        28: '银行 IBAN 账号 (IBAN)',
+        29: '开户银行 (Bank Name)'
+      };
+
+      Object.keys(headers).forEach(col => {
+        const cell = worksheet.getCell(3, Number(col));
+        cell.value = headers[col];
+        cell.font = { name: 'Arial', size: 9, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F4F1EA' } }; //表头淡米底色
+      });
+
+      // 预填典型示例数据从第 4 行开始
+      const sampleRows = [
+        {
+          1: 1, 2: 'MD MERAJUL', 3: 'Helper', 4: '2557441645',
+          10: 2100, 11: 300, 12: 0, 13: 450, 14: 0,
+          25: 'GPEC人员备注', 28: 'SA1234567890123456789', 29: 'SNB Bank'
+        },
+        {
+          1: 2, 2: 'RAY FEKAN', 3: 'Welder', 4: '2569066562',
+          10: 2300, 11: 0, 12: 0, 13: 450, 14: 0,
+          25: 'GPEC人员备注', 28: 'SA9876543210987654321', 29: 'Al Rajhi Bank'
+        }
+      ];
+
+      sampleRows.forEach((r, idx) => {
+        const rowNum = 4 + idx;
+        Object.keys(r).forEach(col => {
+          const cell = worksheet.getCell(rowNum, Number(col));
+          cell.value = r[col];
+        });
+      });
+
+      // 自动设置列宽
+      worksheet.columns.forEach((col, idx) => {
+        const colNum = idx + 1;
+        if (colNum === 4) {
+          col.width = 18; // IQAMA
+        } else if (colNum === 28) {
+          col.width = 24; // IBAN
+        } else if (colNum >= 10 && colNum <= 14) {
+          col.width = 15; // 金额
+        } else {
+          col.width = 12;
+        }
+      });
+
+      // 导出二进制并触发浏览器下载
+      workbook.xlsx.writeBuffer().then(buffer => {
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `GPEC_外籍人员基本薪酬库导入模板.xlsx`;
+        link.click();
+        addToast('GPEC 默认薪资表模板下载成功！', 'success');
+      });
+    } catch (err) {
+      console.error(err);
+      addToast('默认薪资表模板生成失败，请重试！', 'error');
+    }
+  };
+
   // 导出默认 GPEC 考勤计薪模板 Excel 文件
   const downloadGpecTemplate = () => {
     try {
@@ -3247,6 +3336,15 @@ export default function Salary({
                     style={{ display: 'none' }}
                   />
                 </label>
+
+                <button 
+                  className="btn btn-secondary"
+                  onClick={downloadDefaultSalaryTemplate}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem' }}
+                >
+                  <Download size={14} />
+                  📥 下载默认薪资表模板
+                </button>
               </div>
             )}
           </div>
