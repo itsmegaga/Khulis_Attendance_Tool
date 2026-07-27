@@ -1058,7 +1058,6 @@ export default function Salary({
           const iqama = row.getCell(4).value;
           
           if (!name || String(name).includes('合计') || String(name).toLowerCase().includes('total')) return;
-          if (no > 166) return;
           
           let iqamaStr = '';
           try {
