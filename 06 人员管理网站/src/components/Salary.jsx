@@ -99,6 +99,133 @@ export default function Salary({
 }) {
   const [activeSubTab, setActiveSubTab] = useState('charts'); // 'charts' | 'table' | 'calculator'
 
+  // 导出默认 GPEC 考勤计薪模板 Excel 文件
+  const downloadGpecTemplate = () => {
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('GPEC考勤汇总表');
+
+      // 1. 合并单元格，生成大标题
+      worksheet.mergeCells('A1:G2');
+      const titleCell = worksheet.getCell('A1');
+      titleCell.value = 'GPEC 计薪考勤上传模板 (请从第3行开始填报)';
+      titleCell.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'B94B32' } }; //品牌赤陶红
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      // 1-31 日考勤大标题区
+      worksheet.mergeCells('H1:AL1');
+      const daysTitleCell = worksheet.getCell('H1');
+      daysTitleCell.value = '1日 - 31日每日工时打卡明细';
+      daysTitleCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      daysTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'C2823A' } }; //警告橙黄色
+      daysTitleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      // 生成具体的号数（第 8 列到第 38 列）
+      for (let i = 1; i <= 31; i++) {
+        const colIndex = 7 + i;
+        const cell = worksheet.getCell(2, colIndex);
+        cell.value = `${i}日`;
+        cell.font = { name: 'Arial', size: 9, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+
+      // 后续汇总大标题区
+      worksheet.mergeCells('AM1:AV1');
+      const summaryTitleCell = worksheet.getCell('AM1');
+      summaryTitleCell.value = '薪酬自动结算核心汇总指标 (第39, 44, 47, 48列为计算关键列)';
+      summaryTitleCell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+      summaryTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'B94B32' } };
+      summaryTitleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      // 第二行具体列表头
+      const headers = {
+        1: '序号',
+        2: '姓名',
+        3: '职务',
+        4: '部门',
+        5: 'IQAMA (核心必填)',
+        6: '护照号',
+        7: '分包公司',
+        39: '实际总工时 (必填)',
+        40: '平工时',
+        41: '休工时',
+        42: '节工时',
+        43: '病工时',
+        44: '正常班工时 (默认10)',
+        45: '年假工时',
+        46: '其它假工时',
+        47: '旷工天数 (必填)',
+        48: '请假天数 (必填)',
+      };
+
+      Object.keys(headers).forEach(col => {
+        const cell = worksheet.getCell(2, Number(col));
+        cell.value = headers[col];
+        cell.font = { name: 'Arial', size: 9, bold: true };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+
+      // 预填几行典型示例数据
+      const sampleRows = [
+        {
+          1: 1, 2: 'Li Ming', 3: 'Project Manager', 4: 'Admin', 5: '2301920381', 6: 'PP001', 7: 'GEPEC',
+          39: 260,
+          44: 10,
+          47: 0,
+          48: 0,
+        },
+        {
+          1: 2, 2: 'Ali Al-Subaie', 3: 'Safety Engineer', 4: 'HSE', 5: '2301020381', 6: 'PP002', 7: 'GEPEC',
+          39: 240,
+          44: 10,
+          47: 1,
+          48: 2,
+        }
+      ];
+
+      sampleRows.forEach((r, idx) => {
+        const rowNum = 3 + idx;
+        Object.keys(r).forEach(col => {
+          const cell = worksheet.getCell(rowNum, Number(col));
+          cell.value = r[col];
+        });
+        // 填充 1-31 日的每日工时默认 10 小时
+        for (let i = 1; i <= 31; i++) {
+          const colIndex = 7 + i;
+          worksheet.getCell(rowNum, colIndex).value = 10;
+        }
+      });
+
+      // 设置列宽
+      worksheet.columns.forEach((col, idx) => {
+        const colNum = idx + 1;
+        if (colNum === 5) {
+          col.width = 18; // IQAMA 比较长
+        } else if (colNum >= 8 && colNum <= 38) {
+          col.width = 5.2; // 每日打卡窄一些
+        } else if (colNum >= 39) {
+          col.width = 13;
+        } else {
+          col.width = 10.5;
+        }
+      });
+
+      // 写入二进制缓冲并触发浏览器下载
+      workbook.xlsx.writeBuffer().then(buffer => {
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `GPEC_薪酬核算考勤汇总上传模板.xlsx`;
+        link.click();
+        addToast('GPEC 自动薪酬核算模板下载成功！', 'success');
+      });
+    } catch (err) {
+      console.error(err);
+      addToast('模板文件生成失败，请重试！', 'error');
+    }
+  };
+
   // 表格筛选状态 (原有台账)
   const [filterMonth, setFilterMonth] = useState('All');
   const [filterPayType, setFilterPayType] = useState('All');
@@ -2551,7 +2678,25 @@ export default function Salary({
           ========================================== */}
       {activeSubTab === 'calculator' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
+
+          {/* 默认考勤薪资表上传模板下载条 */}
+          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 20px', backgroundColor: '#faf9f5', border: '1px dashed #e2d9c2', borderRadius: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '1.2rem' }}>💡</span>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                自动工资核算需要导入<b>标准格式的考勤表</b>与<b>补发扣款表</b>，您可以下载右侧默认模板填报后一键上传。
+              </span>
+            </div>
+            <button
+              className="btn btn-secondary"
+              onClick={downloadGpecTemplate}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.78rem', backgroundColor: '#ffffff', border: '1px solid #dcd3be', borderRadius: '6px', color: '#b94b32', fontWeight: 700 }}
+            >
+              <Download size={14} />
+              下载计薪考勤上传模板 (.xlsx)
+            </button>
+          </div>
+
           {/* 三栏式极简控制网格 */}
           <section className="calc-control-grid">
             
