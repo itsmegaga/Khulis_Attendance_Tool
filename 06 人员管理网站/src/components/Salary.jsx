@@ -339,6 +339,7 @@ export default function Salary({
   const [attendanceFileName, setAttendanceFileName] = useState('');
   const [attendanceFileSelected, setAttendanceFileSelected] = useState(null);
   const [adjustFileName, setAdjustFileName] = useState('');
+  const [defaultDbFileName, setDefaultDbFileName] = useState('');
 
   // ==========================================
   // 劳务分包商自动薪酬核算 States & Effects
@@ -1029,8 +1030,7 @@ export default function Salary({
   // ==========================================
   // 前端一键导入默认薪资表 (批量初始化)
   // ==========================================
-  const handleDefaultDbUpload = async (e) => {
-    const file = e.target.files?.[0];
+  const processDefaultDbFile = async (file) => {
     if (!file) return;
 
     if (!window.confirm("上传默认薪资表将覆盖整个界面的基础配置数据库，确定执行吗？")) return;
@@ -1107,14 +1107,35 @@ export default function Salary({
           no++;
         });
         
+        if (loaded.length === 0) {
+          addToast("未从 Excel 中解析到合法的 GPEC 人人员工资配置记录！", "error");
+          return;
+        }
+        
         setEmployeeData(loaded);
         localStorage.setItem('gepec_salary_calc_db', JSON.stringify(loaded));
         setOriginalDbData(JSON.parse(JSON.stringify(loaded)));
-        addToast(`🎉 成功解析并批量导入了 ${loaded.length} 名外籍员工薪资默认数据库！`, 'success');
+        setDefaultDbFileName(file.name);
+        addToast(`🎉 成功解析并批量导入了 ${loaded.length} 名外籍员工基本薪配置数据库！`, 'success');
       };
       reader.readAsArrayBuffer(file);
     } catch(err) {
-      alert("解析默认配置失败: " + err.message);
+      alert("解析配置数据库失败: " + err.message);
+    }
+  };
+
+  const handleDefaultDbUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      await processDefaultDbFile(file);
+    }
+  };
+
+  const onDefaultDbDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      await processDefaultDbFile(file);
     }
   };
 
@@ -2462,13 +2483,13 @@ export default function Salary({
         /* 拖拽及页面极致宽屏自适应样式 */
         .calc-control-grid {
           display: grid;
-          grid-template-columns: 1.15fr 1fr 1fr;
+          grid-template-columns: 1.15fr 1fr 1fr 1fr;
           gap: 15px;
           margin-bottom: 20px;
           width: 100%;
         }
         .calc-drag-box {
-          border: 2px dashed #e2e8f0;
+          border: 2px dashed #cbd5e1;
           border-radius: 12px;
           background: rgba(255, 255, 255, 0.4);
           display: flex;
@@ -2483,10 +2504,24 @@ export default function Salary({
           position: relative;
         }
         .calc-drag-box:hover, .calc-drag-box.dragover {
-          border-color: var(--color-primary, #0284c7);
+          border-color: var(--color-primary, #b94b32);
           background: rgba(255, 255, 255, 0.85);
           transform: translateY(-2px);
-          box-shadow: 0 6px 20px rgba(2, 132, 199, 0.08);
+          box-shadow: 0 6px 20px rgba(185, 75, 50, 0.08);
+        }
+        .calc-drag-box.adjust-box {
+          border-color: #f87171;
+        }
+        .calc-drag-box.adjust-box:hover, .calc-drag-box.adjust-box.dragover {
+          border-color: #ef4444;
+          box-shadow: 0 6px 20px rgba(239, 68, 68, 0.08);
+        }
+        .calc-drag-box.salary-db-box {
+          border-color: #34d399;
+        }
+        .calc-drag-box.salary-db-box:hover, .calc-drag-box.salary-db-box.dragover {
+          border-color: #10b981;
+          box-shadow: 0 6px 20px rgba(16, 185, 129, 0.08);
         }
         .calc-drag-box.dragover {
           border-style: solid;
@@ -2640,10 +2675,20 @@ export default function Salary({
         <h1 className="page-title">GPEC 薪酬核算与统计中心</h1>
         <div className="header-actions">
           {activeSubTab === 'calculator' && (
-            <button className="btn btn-secondary" onClick={downloadEmptyAdjustTemplate}>
-              <Download size={16} />
-              下载调整表模板
-            </button>
+            <>
+              <button className="btn btn-secondary" onClick={downloadGpecTemplate} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Download size={14} />
+                下载考勤模板
+              </button>
+              <button className="btn btn-secondary" onClick={downloadDefaultSalaryTemplate} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Download size={14} />
+                下载薪资库模板
+              </button>
+              <button className="btn btn-secondary" onClick={downloadEmptyAdjustTemplate} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Download size={14} />
+                下载调整表模板
+              </button>
+            </>
           )}
           
           {activeSubTab === 'calculator' ? (
@@ -2768,25 +2813,7 @@ export default function Salary({
       {activeSubTab === 'calculator' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-          {/* 默认考勤薪资表上传模板下载条 */}
-          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 20px', backgroundColor: '#faf9f5', border: '1px dashed #e2d9c2', borderRadius: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontSize: '1.2rem' }}>💡</span>
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                自动工资核算需要导入<b>标准格式的考勤表</b>与<b>补发扣款表</b>，您可以下载右侧默认模板填报后一键上传。
-              </span>
-            </div>
-            <button
-              className="btn btn-secondary"
-              onClick={downloadGpecTemplate}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.78rem', backgroundColor: '#ffffff', border: '1px solid #dcd3be', borderRadius: '6px', color: '#b94b32', fontWeight: 700 }}
-            >
-              <Download size={14} />
-              下载计薪考勤上传模板 (.xlsx)
-            </button>
-          </div>
-
-          {/* 三栏式极简控制网格 */}
+          {/* 三栏式极简控制网格 (扩展为四栏) */}
           <section className="calc-control-grid">
             
             {/* 第一栏：计薪参数与一键结算 */}
@@ -2866,9 +2893,9 @@ export default function Salary({
               />
             </div>
 
-            {/* 第三栏：补发扣款表拖拽卡片 */}
+            {/* 第三栏：补发扣款表拖拽卡片 (红色虚线框风格) */}
             <div 
-              className="calc-drag-box" 
+              className="calc-drag-box adjust-box" 
               onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
               onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
               onDrop={isHistoricalView ? null : onAdjustDrop}
@@ -2883,6 +2910,26 @@ export default function Salary({
                 accept=".xlsx,.xls" 
                 style={{ display: 'none' }}
                 onChange={onAdjustFileSelect}
+              />
+            </div>
+
+            {/* 第四栏：导入默认配置数据库 (绿色虚线框风格，放至绿色框处) */}
+            <div 
+              className="calc-drag-box salary-db-box" 
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isHistoricalView ? null : onDefaultDbDrop}
+              onClick={isHistoricalView ? null : () => document.getElementById('calc-db-file').click()}
+            >
+              <span className="upload-icon" style={{ color: '#10b981' }}>📁</span>
+              <p className="drag-text">拖拽或点击覆盖导入<b>默认薪资配置库</b></p>
+              {defaultDbFileName && <span className="preview-txt" style={{ color: '#10b981', background: 'rgba(16, 185, 129, 0.08)' }}>{defaultDbFileName}</span>}
+              <input 
+                id="calc-db-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={handleDefaultDbUpload}
               />
             </div>
           </section>
@@ -3321,29 +3368,6 @@ export default function Salary({
                 >
                   <Plus size={14} />
                   ➕ 新增员工行
-                </button>
-                
-                <label 
-                  className="btn btn-secondary"
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem', borderStyle: 'dashed', cursor: 'pointer', margin: 0 }}
-                >
-                  {/* FolderSync icon removed to ensure stable Vercel execution */}
-                  📁 批量覆盖导入默认薪资表
-                  <input 
-                    type="file" 
-                    accept=".xlsx,.xls" 
-                    onChange={handleDefaultDbUpload}
-                    style={{ display: 'none' }}
-                  />
-                </label>
-
-                <button 
-                  className="btn btn-secondary"
-                  onClick={downloadDefaultSalaryTemplate}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '0.78rem' }}
-                >
-                  <Download size={14} />
-                  📥 下载默认薪资表模板
                 </button>
               </div>
             )}
