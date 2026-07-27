@@ -659,20 +659,27 @@ export default function Salary({
         const attMap = {};
         wsAtt.eachRow((row, rowNumber) => {
           if (rowNumber < 3) return; // 略过表头
-          const iqama = row.getCell(5).value;
-          if (!iqama) return;
+          const iqamaRaw = getCellValueAsString(row.getCell(5)).trim();
+          if (!iqamaRaw) return;
           
           let iqamaStr = '';
-          try {
-            iqamaStr = String(Math.floor(Number(iqama))).trim();
-          } catch(err) {
-            iqamaStr = String(iqama).trim();
+          const numMatch = iqamaRaw.match(/\d+/);
+          if (numMatch) {
+            iqamaStr = numMatch[0];
+          } else {
+            iqamaStr = iqamaRaw;
           }
           
-          const actualH = Number(row.getCell(39).value) || 0;
-          const normalH = Number(row.getCell(44).value) || 10;
-          const absentDays = Number(row.getCell(47).value) || 0;
-          const leaveDays = Number(row.getCell(48).value) || 0;
+          const getNum = (cellIndex) => {
+            const cellStr = getCellValueAsString(row.getCell(cellIndex)).trim();
+            const val = Number(cellStr);
+            return isNaN(val) ? 0 : val;
+          };
+
+          const actualH = getNum(39);
+          const normalH = getNum(44) || 10;
+          const absentDays = getNum(47);
+          const leaveDays = getNum(48);
           
           const daysDetail = [];
           for (let c = 8; c <= 38; c++) {
@@ -1611,20 +1618,27 @@ export default function Salary({
         const attMap = {};
         wsAtt.eachRow((row, rowNumber) => {
           if (rowNumber < 3) return;
-          const iqama = row.getCell(5).value;
-          if (!iqama) return;
+          const iqamaRaw = getCellValueAsString(row.getCell(5)).trim();
+          if (!iqamaRaw) return;
           
           let iqamaStr = '';
-          try {
-            iqamaStr = String(Math.floor(Number(iqama))).trim();
-          } catch(err) {
-            iqamaStr = String(iqama).trim();
+          const numMatch = iqamaRaw.match(/\d+/);
+          if (numMatch) {
+            iqamaStr = numMatch[0];
+          } else {
+            iqamaStr = iqamaRaw;
           }
           
-          const actualH = Number(row.getCell(39).value) || 0;
-          const normalH = Number(row.getCell(44).value) || 10;
-          const absentDays = Number(row.getCell(47).value) || 0;
-          const leaveDays = Number(row.getCell(48).value) || 0;
+          const getNum = (cellIndex) => {
+            const cellStr = getCellValueAsString(row.getCell(cellIndex)).trim();
+            const val = Number(cellStr);
+            return isNaN(val) ? 0 : val;
+          };
+
+          const actualH = getNum(39);
+          const normalH = getNum(44) || 10;
+          const absentDays = getNum(47);
+          const leaveDays = getNum(48);
           
           const daysDetail = [];
           for (let c = 8; c <= 38; c++) {
