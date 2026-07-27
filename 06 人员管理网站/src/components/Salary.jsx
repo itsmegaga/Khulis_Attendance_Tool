@@ -2540,7 +2540,7 @@ export default function Salary({
   };
 
   return (
-    <div>
+    <div style={{ width: '100%', maxWidth: '100%', overflow: 'hidden' }}>
       {/* 动态注入极其独立且保真的样式表，使布局完美自适应 */}
       <style>{`
         /* 拖拽及页面极致宽屏自适应样式 */
@@ -2655,7 +2655,7 @@ export default function Salary({
         }
         .calc-table {
           width: 100%;
-          min-width: 1600px;
+          min-width: 2200px;
           border-collapse: collapse;
           text-align: center;
           font-size: 0.82rem;
@@ -2999,7 +2999,7 @@ export default function Salary({
           </section>
 
           {/* 表格筛选与历史存档归档区域 */}
-          <div className="card" style={{ padding: '16px' }}>
+          <div className="card" style={{ padding: '16px', maxWidth: '100%', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
@@ -4054,7 +4054,7 @@ export default function Salary({
           </div>
 
           {/* 4. 核算数据主表 */}
-          <div className="card" style={{ padding: '20px 24px' }}>
+          <div className="card" style={{ padding: '20px 24px', maxWidth: '100%', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
               <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>
                 分包商工薪算薪表明细
@@ -4325,7 +4325,7 @@ export default function Salary({
           </section>
 
           {/* 核算工作台数据大表 */}
-          <div className="card" style={{ padding: '24px' }}>
+          <div className="card" style={{ padding: '24px', maxWidth: '100%', overflow: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <div className="form-group" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
