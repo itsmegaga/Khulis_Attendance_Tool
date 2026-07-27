@@ -2547,20 +2547,20 @@ export default function Salary({
         .calc-control-grid {
           display: grid;
           grid-template-columns: 1.15fr 1fr 1fr 1fr;
-          gap: 15px;
-          margin-bottom: 20px;
+          gap: 10px;
+          margin-bottom: 15px;
           width: 100%;
         }
         .calc-drag-box {
-          border: 2px dashed #cbd5e1;
-          border-radius: 12px;
+          border: 1.5px dashed #cbd5e1;
+          border-radius: 8px;
           background: rgba(255, 255, 255, 0.4);
           display: flex;
           flex-direction: column;
           justify-content: center;
           align-items: center;
-          padding: 10px 15px;
-          height: 110px;
+          padding: 6px 10px;
+          height: 76px;
           cursor: pointer;
           transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
           box-sizing: border-box;
@@ -2569,50 +2569,50 @@ export default function Salary({
         .calc-drag-box:hover, .calc-drag-box.dragover {
           border-color: var(--color-primary, #b94b32);
           background: rgba(255, 255, 255, 0.85);
-          transform: translateY(-2px);
-          box-shadow: 0 6px 20px rgba(185, 75, 50, 0.08);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(185, 75, 50, 0.06);
         }
         .calc-drag-box.adjust-box {
           border-color: #f87171;
         }
         .calc-drag-box.adjust-box:hover, .calc-drag-box.adjust-box.dragover {
           border-color: #ef4444;
-          box-shadow: 0 6px 20px rgba(239, 68, 68, 0.08);
+          box-shadow: 0 4px 12px rgba(239, 68, 68, 0.06);
         }
         .calc-drag-box.salary-db-box {
           border-color: #34d399;
         }
         .calc-drag-box.salary-db-box:hover, .calc-drag-box.salary-db-box.dragover {
           border-color: #10b981;
-          box-shadow: 0 6px 20px rgba(16, 185, 129, 0.08);
+          box-shadow: 0 4px 12px rgba(16, 185, 129, 0.06);
         }
         .calc-drag-box.dragover {
           border-style: solid;
         }
         .calc-drag-box .upload-icon {
-          font-size: 1.35rem;
-          margin-bottom: 4px;
+          font-size: 1.05rem;
+          margin-bottom: 2px;
           color: var(--text-muted, #64748b);
         }
         .calc-drag-box .drag-text {
-          font-size: 0.76rem;
+          font-size: 0.70rem;
           color: #64748b;
           margin: 0;
           text-align: center;
-          line-height: 1.4;
+          line-height: 1.3;
         }
         .calc-drag-box .drag-text b {
           color: #0f172a;
         }
         .calc-drag-box .preview-txt {
-          font-size: 0.72rem;
+          font-size: 0.65rem;
           color: #10b981;
           font-weight: 700;
-          margin-top: 5px;
+          margin-top: 2px;
           background: rgba(16, 185, 129, 0.06);
-          padding: 2px 8px;
-          border-radius: 4px;
-          max-width: 90%;
+          padding: 1px 6px;
+          border-radius: 3px;
+          max-width: 95%;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -2655,6 +2655,7 @@ export default function Salary({
         }
         .calc-table {
           width: 100%;
+          min-width: 1600px;
           border-collapse: collapse;
           text-align: center;
           font-size: 0.82rem;
@@ -2880,9 +2881,9 @@ export default function Salary({
           <section className="calc-control-grid">
             
             {/* 第一栏：计薪参数与一键结算 */}
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '110px', padding: '15px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px', width: '100%', gap: '6px' }}>
-                <label htmlFor="workDaysInput" style={{ fontSize: '0.82rem', fontWeight: 700 }}>📅 计薪标准天数：</label>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '76px', padding: '8px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px', width: '100%', gap: '4px' }}>
+                <label htmlFor="workDaysInput" style={{ fontSize: '0.75rem', fontWeight: 700 }}>📅 计薪天数：</label>
                 <input 
                   type="number" 
                   id="workDaysInput" 
@@ -2891,19 +2892,19 @@ export default function Salary({
                   onChange={(e) => setWorkDays(Number(e.target.value) || 26)}
                   min="1" 
                   max="31" 
-                  style={{ width: '60px', padding: '4px 8px', fontSize: '0.82rem', textAlign: 'center' }}
+                  style={{ width: '45px', padding: '2px 4px', fontSize: '0.75rem', textAlign: 'center', height: '24px' }}
                   disabled={isHistoricalView}
                 />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>天</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>天</span>
               </div>
               
-              <div style={{ display: 'flex', gap: '6px', width: '100%' }}>
+              <div style={{ display: 'flex', gap: '4px', width: '100%' }}>
                 {isSettleView ? (
                   <>
                     <button 
                       className={`btn btn-primary ${attendanceFileSelected ? 'pulse-glow-btn' : ''}`}
                       onClick={handleResetCalculation}
-                      style={{ flex: 1.1, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700 }}
+                      style={{ flex: 1.1, padding: '4px 6px', fontSize: '0.70rem', fontWeight: 700 }}
                     >
                       🔄 放弃结算
                     </button>
@@ -2911,7 +2912,7 @@ export default function Salary({
                       <button 
                         className="btn btn-block"
                         onClick={archiveCurrentMonth}
-                        style={{ flex: 1.3, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
+                        style={{ flex: 1.3, padding: '4px 6px', fontSize: '0.70rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
                       >
                         🔒 归档本月
                       </button>
@@ -2928,9 +2929,9 @@ export default function Salary({
                       processAttendanceFile(attendanceFileSelected);
                     }}
                     disabled={!attendanceFileSelected}
-                    style={{ width: '100%', padding: '6px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+                    style={{ width: '100%', padding: '4px 10px', fontSize: '0.75rem', fontWeight: 700 }}
                   >
-                    ⚙️ 开始自动核算工资
+                    ⚙️ 开始自动核算
                   </button>
                 )}
               </div>
@@ -4226,9 +4227,9 @@ export default function Salary({
           <section className="calc-control-grid">
             
             {/* 第一栏：计薪参数与一键结算 */}
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '110px', padding: '15px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px', width: '100%', gap: '6px' }}>
-                <label htmlFor="freeWorkDaysInput" style={{ fontSize: '0.82rem', fontWeight: 700 }}>📅 计薪标准天数：</label>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '76px', padding: '8px 12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '6px', width: '100%', gap: '4px' }}>
+                <label htmlFor="freeWorkDaysInput" style={{ fontSize: '0.75rem', fontWeight: 700 }}>📅 计薪天数：</label>
                 <input 
                   type="number" 
                   id="freeWorkDaysInput" 
@@ -4237,19 +4238,19 @@ export default function Salary({
                   onChange={(e) => setFreeWorkDays(Number(e.target.value) || 26)}
                   min="1" 
                   max="31" 
-                  style={{ width: '60px', padding: '4px 8px', fontSize: '0.82rem', textAlign: 'center' }}
+                  style={{ width: '45px', padding: '2px 4px', fontSize: '0.75rem', textAlign: 'center', height: '24px' }}
                   disabled={isFreeHistoricalView}
                 />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>天</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>天</span>
               </div>
               
-              <div style={{ display: 'flex', gap: '6px', width: '100%' }}>
+              <div style={{ display: 'flex', gap: '4px', width: '100%' }}>
                 {isFreeSettleView ? (
                   <>
                     <button 
                       className={`btn btn-primary ${freeAttendanceFileSelected ? 'pulse-glow-btn' : ''}`}
                       onClick={handleResetFreeCalculation}
-                      style={{ flex: 1.1, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700 }}
+                      style={{ flex: 1.1, padding: '4px 6px', fontSize: '0.70rem', fontWeight: 700 }}
                     >
                       🔄 放弃结算
                     </button>
@@ -4257,7 +4258,7 @@ export default function Salary({
                       <button 
                         className="btn btn-block"
                         onClick={archiveFreeCurrentMonth}
-                        style={{ flex: 1.3, padding: '5px 8px', fontSize: '0.76rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
+                        style={{ flex: 1.3, padding: '4px 6px', fontSize: '0.70rem', fontWeight: 700, backgroundColor: '#b7791f', color: 'white', border: 'none' }}
                       >
                         🔒 归档本月
                       </button>
@@ -4274,9 +4275,9 @@ export default function Salary({
                       processFreeAttendanceFile(freeAttendanceFileSelected);
                     }}
                     disabled={!freeAttendanceFileSelected}
-                    style={{ width: '100%', padding: '6px 12px', fontSize: '0.8rem', fontWeight: 700 }}
+                    style={{ width: '100%', padding: '4px 10px', fontSize: '0.75rem', fontWeight: 700 }}
                   >
-                    ⚙️ 开始自动核算工资
+                    ⚙️ 开始自动核算
                   </button>
                 )}
               </div>
