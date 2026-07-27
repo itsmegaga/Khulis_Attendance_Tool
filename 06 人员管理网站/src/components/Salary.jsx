@@ -676,13 +676,13 @@ export default function Salary({
             return isNaN(val) ? 0 : val;
           };
 
-          const actualH = getNum(39);
-          const normalH = getNum(44) || 10;
-          const absentDays = getNum(47);
-          const leaveDays = getNum(48);
+          const actualH = getNum(38); // 实际总工时是第 38 列（Actual Work Hours）
+          const normalH = getNum(43) || 10; // 每日正班工时是第 43 列（Normal Work Hours）
+          const absentDays = getNum(46); // 旷工天数是第 46 列（Absent Days）
+          const leaveDays = getNum(47); // 请假天数是第 47 列（Leave Days）
           
           const daysDetail = [];
-          for (let c = 8; c <= 38; c++) {
+          for (let c = 8; c <= 37; c++) { // 16号到次月15号对应的是 8 到 37 列
             daysDetail.push(row.getCell(c).value);
           }
           
@@ -1635,13 +1635,13 @@ export default function Salary({
             return isNaN(val) ? 0 : val;
           };
 
-          const actualH = getNum(39);
-          const normalH = getNum(44) || 10;
-          const absentDays = getNum(47);
-          const leaveDays = getNum(48);
+          const actualH = getNum(38); // 实际总工时是第 38 列（Actual Work Hours）
+          const normalH = getNum(43) || 10; // 每日正班工时是第 43 列（Normal Work Hours）
+          const absentDays = getNum(46); // 旷工天数是第 46 列（Absent Days）
+          const leaveDays = getNum(47); // 请假天数是第 47 列（Leave Days）
           
           const daysDetail = [];
-          for (let c = 8; c <= 38; c++) {
+          for (let c = 8; c <= 37; c++) { // 16号到次月15号对应的是 8 到 37 列
             daysDetail.push(row.getCell(c).value);
           }
           
