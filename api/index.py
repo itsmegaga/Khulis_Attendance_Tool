@@ -1443,7 +1443,7 @@ def verify_department_attendance():
                         if c != remark_col_idx_awh:
                             col_write_map.append((c, False, None))
                             
-                # 复制列宽，对于日期列，宽度与工号列一致
+                # 复制列宽，对于日期列，宽度调整为 5 个字符宽度
                 for out_col_idx, (src_c, is_date, _) in enumerate(col_write_map):
                     if not is_date and src_c is not None:
                         col_letter = openpyxl.utils.get_column_letter(src_c + 1)
@@ -1451,12 +1451,7 @@ def verify_department_attendance():
                         if col_dim and col_dim.width:
                             sheet3_out.col(out_col_idx).width = int(col_dim.width * 256)
                     else:
-                        id_col_letter = openpyxl.utils.get_column_letter(id_col_idx_awh + 1) if id_col_idx_awh != -1 else None
-                        col_dim = sheet_dept_curr.column_dimensions.get(id_col_letter) if id_col_letter else None
-                        if col_dim and col_dim.width:
-                            sheet3_out.col(out_col_idx).width = int(col_dim.width * 256)
-                        else:
-                            sheet3_out.col(out_col_idx).width = int(8 * 256)
+                        sheet3_out.col(out_col_idx).width = int(5 * 256)
                             
                 # 写入表头及行高
                 sheet3_out.row(0).height = 300
@@ -2805,13 +2800,13 @@ def append_work_hours_sheet():
                         
                 ws_h.row_dimensions[row_num].height = dept_row2_height or 20
                 
-            # 应用名单原始的列宽配置 (日期列宽度和工号列相同)
+            # 应用名单原始的列宽配置 (日期列宽度调整为 5 字符)
             for col_idx in range(1, len(headers) + 1):
                 col_letter = get_column_letter(col_idx)
                 if col_idx <= 8:
                     w = col_width_map.get(col_idx)
                 elif col_idx < len(headers):
-                    w = col_width_map.get(8)
+                    w = 5  # 日期列统一 5 字符宽度
                 else:
                     w = col_width_map.get(9)
                 if w is not None:
@@ -2913,7 +2908,7 @@ def append_work_hours_sheet():
                 if col_idx < 8:
                     w = col_width_map.get(col_idx + 1)
                 elif col_idx < len(headers) - 1:
-                    w = col_width_map.get(8) # 日期列宽度同工号列
+                    w = 5 * 256  # 日期列宽度调整为 5 个字符
                 else:
                     w = col_width_map.get(9) # 备注列
                 if w is not None:
