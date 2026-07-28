@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>部门名单考勤核对系统</title>
-    <meta name="description" content="根据上传的部门人员名单，自动从全员刷卡记录汇总表中匹配筛选该部门所有员工的打卡卡片表 and 打卡统计行，一键打包导出高保真三Sheet核对表。">
+    <meta name="description" content="根据上传的部门人员名单，自动从全员刷卡记录汇总表中匹配筛选该部门所有员工的打卡卡片表 and 打卡统计行，一键打包导出高保真四Sheet核对与工时表。">
     <link rel="stylesheet" href="style.css">
     <script src="verify.js" defer></script>
     <!-- Google Fonts -->
@@ -29,6 +29,7 @@
                     <a href="verify_hours.html" class="nav-link">📋 考勤工时核实</a>
                     <a href="calc_hours.html" class="nav-link">⌛ 刷卡计算工时</a>
                     <a href="re_punch.html" class="nav-link">📄 补卡申请生成</a>
+                    <a href="auto_re_punch.html" class="nav-link">🤖 自动补卡机制</a>
                 </nav>
             </div>
             <p class="subtitle">依据指定部门的人员名册，一键提取并生成部门专属的考勤细表</p>
@@ -50,11 +51,12 @@
                         在原始刷卡汇总表中精准锁定目标员工。将其对应的<b>员工刷卡记录卡片行</b>与<b>打卡统计行</b>抽取出来，并 100% 完美复刻原始字体、细边框和行高。
                     </li>
                     <li>
-                        <strong>📦 三 Sheet 高级打包：</strong>
-                        输出文件将自动打包装箱为包含 3 个 Sheet 的 Excel 表格：
+                        <strong>📦 四 Sheet 高级打包：</strong>
+                        输出文件将自动打包装箱为包含 4 个 Sheet 的 Excel 表格：
                         <br>• Sheet 1: 原始的<b>部门名单</b>（保留公式及排版）
                         <br>• Sheet 2: <b>部门刷卡记录汇总表</b>
                         <br>• Sheet 3: <b>打卡统计汇总表</b>
+                        <br>• Sheet 4: <b>Actual Working Hours</b>（实际工作工时填报表）
                     </li>
                     <li>
                         <strong>⏰ 每日工时智能核算：</strong>
@@ -142,7 +144,7 @@
                                 <span class="success-icon">🎉</span>
                                 <div class="success-info">
                                     <h4>部门考勤核对表打包完成！</h4>
-                                    <p>已生成包含部门名单、卡片明细、工时统计共3个Sheet的专属汇总文件。</p>
+                                    <p>已生成包含部门名单、卡片明细、工时统计、工时填报共4个Sheet的专属汇总文件。</p>
                                 </div>
                             </div>
                             <button class="btn btn-success" id="downloadResultBtn">
