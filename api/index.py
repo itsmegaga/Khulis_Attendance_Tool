@@ -1166,14 +1166,17 @@ def verify_department_attendance():
         for sheet_name in wb_dept.sheetnames:
             sheet_dept_curr = wb_dept[sheet_name]
             
-            # 提取当前 sheet 页面中的所有有效工号（第八列是工号/Deli ID）
+            # 提取当前 sheet 页面中的所有有效工号（第八列是工号/Deli ID）并保持原始物理行先后顺序
             sheet_emp_ids = set()
+            sheet_emp_ids_list = []
             for r in range(2, sheet_dept_curr.max_row + 1):
                 deli_val = sheet_dept_curr.cell(row=r, column=8).value
                 if deli_val is not None:
                     try:
                         emp_id = int(float(str(deli_val).strip()))
-                        sheet_emp_ids.add(emp_id)
+                        if emp_id not in sheet_emp_ids:
+                            sheet_emp_ids.add(emp_id)
+                            sheet_emp_ids_list.append(emp_id)
                     except:
                         pass
             
@@ -1183,7 +1186,7 @@ def verify_department_attendance():
                 continue
                 
             scanned_sheets.append(sheet_name)
-            valid_sheets_data.append((sheet_name, sheet_dept_curr, sheet_emp_ids))
+            valid_sheets_data.append((sheet_name, sheet_dept_curr, sheet_emp_ids, sheet_emp_ids_list))
             logs.append(f"✅ 班组 Sheet【{sheet_name}】扫描完成，共提取出 {len(sheet_emp_ids)} 名有效员工工号。")
                         
         if len(valid_sheets_data) == 0:
@@ -1296,7 +1299,7 @@ def verify_department_attendance():
         # 5. 创建内存 ZIP，依次在 ZIP 中创建每个班组的 Excel 表
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-            for sheet_name, sheet_dept_curr, sheet_emp_ids in valid_sheets_data:
+            for sheet_name, sheet_dept_curr, sheet_emp_ids, sheet_emp_ids_list in valid_sheets_data:
                 # 建立输出 workbook
                 wb_out = xlutils.copy.copy(rb_summary)
                 wb_out._Workbook__worksheets = []  # 清空默认的工作表实例，消除多余滚动条
@@ -1356,10 +1359,11 @@ def verify_department_attendance():
                         style = global_style_list[sheet_cards_in.cell_xf_index(rlo, clo)]
                         sheet0_out.write_merge(rlo, rhi - 1, clo, chi - 1, val, style)
                         
-                # 写入卡片数据 (仅写入当前班组的工号)
+                # 写入卡片数据 (按照部门名单的原始物理先后顺序依次写入)
                 curr_row_card = 4
-                for emp_id, (emp_name, s_row, e_row, _) in unique_card_blocks.items():
-                    if emp_id in sheet_emp_ids:
+                for emp_id in sheet_emp_ids_list:
+                    if emp_id in unique_card_blocks:
+                        emp_name, s_row, e_row, _ = unique_card_blocks[emp_id]
                         # 写入该员工的 4 行卡片普通格子
                         for r_orig in range(s_row, e_row):
                             rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
@@ -1400,10 +1404,11 @@ def verify_department_attendance():
                     style = global_style_list[sheet_stats_in.cell_xf_index(0, c)]
                     sheet1_out.write(0, c + 1, val, style)
                     
-                # 写入统计数据行 (仅写入当前班组的工号)
+                # 写入统计数据行 (按照部门名单的原始物理先后顺序依次写入)
                 curr_row_stat = 1
-                for emp_id, (emp_name, r_orig, _) in unique_stat_rows.items():
-                    if emp_id in sheet_emp_ids:
+                for emp_id in sheet_emp_ids_list:
+                    if emp_id in unique_stat_rows:
+                        emp_name, r_orig, _ = unique_stat_rows[emp_id]
                         rowinfo = sheet_stats_in.rowinfo_map.get(r_orig)
                         if rowinfo:
                             sheet1_out.row(curr_row_stat).height = rowinfo.height
