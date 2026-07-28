@@ -1200,6 +1200,20 @@ def verify_department_attendance():
         sheet_cards_in = rb_summary.sheet_by_index(0)
         sheet_stats_in = rb_summary.sheet_by_index(1)
         
+        # 2.5 提取部门刷卡记录汇总表中对应有数据的日期序列
+        sorted_dates = []
+        if sheet_cards_in.nrows > 5:
+            date_row_vals = sheet_cards_in.row_values(5)
+            for val in date_row_vals[1:]:  # 排除第 0 列
+                if val != '':
+                    try:
+                        dt_val = int(float(str(val).strip()))
+                        if dt_val not in sorted_dates:
+                            sorted_dates.append(dt_val)
+                    except:
+                        pass
+        sorted_dates = sorted(sorted_dates)
+        
         # 3. 扫描卡片块，供后续按班组过滤
         card_blocks = []
         r = 4
@@ -1290,6 +1304,7 @@ def verify_department_attendance():
                 sheet2_out = wb_out.add_sheet("部门名单", cell_overwrite_ok=True)
                 sheet0_out = wb_out.add_sheet("部门刷卡记录汇总表", cell_overwrite_ok=True)
                 sheet1_out = wb_out.add_sheet("打卡统计汇总表", cell_overwrite_ok=True)
+                sheet3_out = wb_out.add_sheet("Actual Working Hours", cell_overwrite_ok=True)
                 
                 # 1) 写入当前班组名单 (Sheet2)
                 # 复制列宽
@@ -1401,6 +1416,71 @@ def verify_department_attendance():
                             sheet1_out.write(curr_row_stat, c + 1, val, style)
                         curr_row_stat += 1
                         
+                # 4) 写入 Actual Working Hours (Sheet3)
+                # 扫描原 sheet_dept_curr 中的表头，确定工号(ID)和备注(Remark)列索引
+                header_vals_awh = [sheet_dept_curr.cell(row=1, column=c).value for c in range(1, sheet_dept_curr.max_column + 1)]
+                id_col_idx_awh = -1
+                remark_col_idx_awh = -1
+                for idx_c, val_c in enumerate(header_vals_awh):
+                    if val_c is None:
+                        continue
+                    val_str_c = str(val_c).strip()
+                    if "工号" in val_str_c or "Deli" in val_str_c or "ID" in val_str_c:
+                        id_col_idx_awh = idx_c
+                    elif "备注" in val_str_c or "Remark" in val_str_c:
+                        remark_col_idx_awh = idx_c
+                        
+                # 建立列写入映射描述
+                col_write_map = []
+                for c in range(sheet_dept_curr.max_column):
+                    if c <= id_col_idx_awh or id_col_idx_awh == -1:
+                        col_write_map.append((c, False, None))
+                if id_col_idx_awh != -1:
+                    for d in sorted_dates:
+                        col_write_map.append((None, True, d))
+                if id_col_idx_awh != -1:
+                    for c in range(id_col_idx_awh + 1, sheet_dept_curr.max_column):
+                        if c != remark_col_idx_awh:
+                            col_write_map.append((c, False, None))
+                            
+                # 复制列宽，对于日期列，宽度与工号列一致
+                for out_col_idx, (src_c, is_date, _) in enumerate(col_write_map):
+                    if not is_date and src_c is not None:
+                        col_letter = openpyxl.utils.get_column_letter(src_c + 1)
+                        col_dim = sheet_dept_curr.column_dimensions.get(col_letter)
+                        if col_dim and col_dim.width:
+                            sheet3_out.col(out_col_idx).width = int(col_dim.width * 256)
+                    else:
+                        id_col_letter = openpyxl.utils.get_column_letter(id_col_idx_awh + 1) if id_col_idx_awh != -1 else None
+                        col_dim = sheet_dept_curr.column_dimensions.get(id_col_letter) if id_col_letter else None
+                        if col_dim and col_dim.width:
+                            sheet3_out.col(out_col_idx).width = int(col_dim.width * 256)
+                        else:
+                            sheet3_out.col(out_col_idx).width = int(8 * 256)
+                            
+                # 写入表头及行高
+                sheet3_out.row(0).height = 300
+                sheet3_out.row(0).height_mismatch = True
+                for out_col_idx, (src_c, is_date, date_val) in enumerate(col_write_map):
+                    if is_date:
+                        val_to_write = str(date_val)
+                    else:
+                        val_to_write = sheet_dept_curr.cell(row=1, column=src_c + 1).value
+                    sheet3_out.write(0, out_col_idx, val_to_write if val_to_write is not None else "", header_style)
+                    
+                # 写入班组内所有员工的数据行 (文本全部水平垂直居中，直接对齐 border_thin)
+                curr_write_row = 1
+                for r in range(2, sheet_dept_curr.max_row + 1):
+                    sheet3_out.row(curr_write_row).height = 300
+                    sheet3_out.row(curr_write_row).height_mismatch = True
+                    for out_col_idx, (src_c, is_date, _) in enumerate(col_write_map):
+                        if is_date:
+                            val_to_write = ""  # 日期下面留空以备后期手动填入
+                        else:
+                            val_to_write = sheet_dept_curr.cell(row=r, column=src_c + 1).value
+                        sheet3_out.write(curr_write_row, out_col_idx, val_to_write if val_to_write is not None else "", border_thin)
+                    curr_write_row += 1
+                    
                 # 重置滚动条焦点
                 sheet0_out.top_row = 0
                 sheet0_out.left_col = 0
@@ -1408,6 +1488,8 @@ def verify_department_attendance():
                 sheet1_out.left_col = 0
                 sheet2_out.top_row = 0
                 sheet2_out.left_col = 0
+                sheet3_out.top_row = 0
+                sheet3_out.left_col = 0
                 
                 # 保存当前班组表格字节
                 xls_out = io.BytesIO()
@@ -1610,12 +1692,130 @@ def export_merged_records():
             "log": logs
         }), 500
 
+def generate_individual_re_punch(missing_punch_results, logs):
+    logs.append("📄 开始使用个人模板生成个人补卡表。")
+    template_path = os.path.join(app.root_path, "assets", "(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+    if not os.path.exists(template_path):
+        template_path = os.path.join(app.root_path, "api", "assets", "(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+    
+    if not os.path.exists(template_path):
+        return None, f"个人补卡表模板文件未找到: {template_path}"
+        
+    wb_template = openpyxl.load_workbook(template_path)
+    ws_template = wb_template.active
+    
+    now_dt = datetime.now()
+    sorted_deli_ids = sorted(missing_punch_results.keys())
+    used_sheet_names = set()
+    
+    for deli_id in sorted_deli_ids:
+        emp_data = missing_punch_results[deli_id]
+        raw_name = emp_data["name"]
+        
+        sheet_name = re.sub(r'[\\*?:/\[\]]', '', raw_name)[:25]
+        if not sheet_name.strip():
+            sheet_name = str(deli_id)
+        
+        orig_sheet_name = sheet_name
+        counter = 1
+        while sheet_name.lower() in used_sheet_names:
+            sheet_name = f"{orig_sheet_name}({counter})"
+            counter += 1
+        used_sheet_names.add(sheet_name.lower())
+        
+        ws = wb_template.copy_worksheet(ws_template)
+        ws.title = sheet_name
+        
+        ws['C4'] = emp_data["name"]
+        ws['F4'] = emp_data.get("iqama", "")
+        ws['C5'] = emp_data["company"]
+        ws['F5'] = emp_data["position"]
+        ws['C6'] = str(deli_id)
+        
+        dept_val = emp_data.get("department", "")
+        team_val = emp_data.get("team", "")
+        dept_crew_str = ""
+        if dept_val and team_val:
+            dept_crew_str = f"{dept_val} - {team_val}"
+        elif dept_val:
+            dept_crew_str = dept_val
+        elif team_val:
+            dept_crew_str = team_val
+        ws['F6'] = dept_crew_str
+        
+        missing_map = emp_data["missing"]
+        current_row = 9
+        
+        for date_val in sorted(missing_map.keys()):
+            punches = missing_map[date_val]
+            
+            if date_val >= 16:
+                first_of_this_month = now_dt.replace(day=1)
+                last_month_dt = first_of_this_month - timedelta(days=10)
+                y_val = last_month_dt.year
+                m_val = last_month_dt.month
+            else:
+                y_val = now_dt.year
+                m_val = now_dt.month
+                
+            date_str = f"{y_val}/{m_val:02d}/{date_val:02d}"
+            
+            for punch_time in punches:
+                if current_row > 26:
+                    break
+                    
+                ws.cell(row=current_row, column=1, value=date_str)
+                
+                hour_val = 6
+                if ':' in punch_time:
+                    try:
+                        hour_val = int(punch_time.split(':')[0])
+                    except:
+                        pass
+                
+                if 5 <= hour_val < 10:
+                    session_str = "Morning"
+                elif 10 <= hour_val < 14:
+                    session_str = "Noon"
+                elif 14 <= hour_val < 18:
+                    session_str = "Evening"
+                else:
+                    session_str = "Night"
+                    
+                ws.cell(row=current_row, column=2, value=session_str)
+                ws.cell(row=current_row, column=3, value=punch_time)
+                current_row += 1
+                
+        # 将 D 列 9 到 26 行的字号修改为 12
+        for r_idx in range(9, 27):
+            cell_d = ws.cell(row=r_idx, column=4)
+            if cell_d.font:
+                cell_d.font = openpyxl.styles.Font(
+                    name=cell_d.font.name,
+                    size=12,
+                    bold=cell_d.font.bold,
+                    italic=cell_d.font.italic,
+                    color=cell_d.font.color
+                )
+            else:
+                cell_d.font = openpyxl.styles.Font(size=12)
+                
+    wb_template.remove(ws_template)
+    
+    output = io.BytesIO()
+    wb_template.save(output)
+    output.seek(0)
+    file_base64 = base64.b64encode(output.read()).decode('utf-8')
+    logs.append(f"🎉 成功完成！共为 {len(sorted_deli_ids)} 名员工在同一个 Excel 中生成了专属个人补卡页。")
+    return file_base64, None
+
 
 @app.route('/api/generate_re_punch', methods=['POST'])
 def generate_re_punch_correction():
     logs = []
     logs.append("🔍 启动单文件工时智能比对与补卡生成引擎...")
     try:
+        template_type = request.form.get('template_type', 'team')
         uploaded_file = request.files.get('file')
         if not uploaded_file:
             return jsonify({"success": False, "error": "必须上传考勤汇总大表文件。"}), 400
@@ -1650,6 +1850,9 @@ def generate_re_punch_correction():
             id_col = -1
             pos_col = -1
             comp_col = -1
+            iqama_col = -1
+            dept_col = -1
+            team_col = -1
             date_cols = {}
             
             for idx, val in enumerate(header_row):
@@ -1664,6 +1867,12 @@ def generate_re_punch_correction():
                     pos_col = idx
                 elif "公司" in val_str or "Company" in val_str:
                     comp_col = idx
+                elif "居留证" in val_str or "IQAMA" in val_str or "Iqama" in val_str:
+                    iqama_col = idx
+                elif "部门" in val_str or "Department" in val_str:
+                    dept_col = idx
+                elif "班组" in val_str or "Team" in val_str:
+                    team_col = idx
                 else:
                     try:
                         date_val = int(float(val_str))
@@ -1685,6 +1894,9 @@ def generate_re_punch_correction():
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] is not None else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] is not None else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] is not None else ""
+                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] is not None else ""
+                dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] is not None else ""
+                team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] is not None else ""
                 
                 daily_map = {}
                 for col_idx, d_val in date_cols.items():
@@ -1699,6 +1911,9 @@ def generate_re_punch_correction():
                     "name": name_val,
                     "position": pos_val,
                     "company": comp_val,
+                    "iqama": iqama_val,
+                    "department": dept_val,
+                    "team": team_val,
                     "daily": daily_map
                 }
                 
@@ -1776,6 +1991,9 @@ def generate_re_punch_correction():
             id_col = -1
             pos_col = -1
             comp_col = -1
+            iqama_col = -1
+            dept_col = -1
+            team_col = -1
             date_cols = {}
             
             for idx, val in enumerate(header_row):
@@ -1790,6 +2008,12 @@ def generate_re_punch_correction():
                     pos_col = idx
                 elif "公司" in val_str or "Company" in val_str:
                     comp_col = idx
+                elif "居留证" in val_str or "IQAMA" in val_str or "Iqama" in val_str:
+                    iqama_col = idx
+                elif "部门" in val_str or "Department" in val_str:
+                    dept_col = idx
+                elif "班组" in val_str or "Team" in val_str:
+                    team_col = idx
                 else:
                     try:
                         date_val = int(float(val_str))
@@ -1813,6 +2037,9 @@ def generate_re_punch_correction():
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] != '' else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] != '' else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] != '' else ""
+                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] != '' else ""
+                dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] != '' else ""
+                team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] != '' else ""
                 
                 daily_map = {}
                 for col_idx, d_val in date_cols.items():
@@ -1827,6 +2054,9 @@ def generate_re_punch_correction():
                     "name": name_val,
                     "position": pos_val,
                     "company": comp_val,
+                    "iqama": iqama_val,
+                    "department": dept_val,
+                    "team": team_val,
                     "daily": daily_map
                 }
                 
@@ -1986,6 +2216,9 @@ def generate_re_punch_correction():
                     "name": name,
                     "position": position,
                     "company": company,
+                    "iqama": emp_info.get("iqama", ""),
+                    "department": emp_info.get("department", ""),
+                    "team": emp_info.get("team", ""),
                     "missing": emp_missing
                 }
                 
@@ -1999,7 +2232,25 @@ def generate_re_punch_correction():
             }), 400
             
         # 5. 加载模板并填充生成补卡申请表
-        template_path = os.path.join(app.root_path, "assets", "template_re_punch_correction.xlsx")
+        if template_type == 'individual':
+            file_base64, err = generate_individual_re_punch(missing_punch_results, logs)
+            if err:
+                return jsonify({"success": False, "error": err, "log": logs}), 500
+            return jsonify({
+                "success": True,
+                "filename": "Khulis_Project_Individual_Attendance_Re_Punch_Forms.xlsx",
+                "file_data": file_base64,
+                "log": logs
+            })
+            
+        template_path = os.path.join(app.root_path, "assets", "(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+        if not os.path.exists(template_path):
+            template_path = os.path.join(app.root_path, "assets", "template_re_punch_correction.xlsx")
+        if not os.path.exists(template_path):
+            template_path = os.path.join(app.root_path, "api", "assets", "(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+        if not os.path.exists(template_path):
+            template_path = os.path.join(app.root_path, "api", "assets", "template_re_punch_correction.xlsx")
+            
         if not os.path.exists(template_path):
             return jsonify({"success": False, "error": f"补卡表模板文件未找到: {template_path}", "log": logs}), 500
             
