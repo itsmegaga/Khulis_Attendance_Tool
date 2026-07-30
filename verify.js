@@ -152,7 +152,12 @@ document.addEventListener('DOMContentLoaded', () => {
             progressBarFill.style.width = '80%';
             progressStatus.textContent = '正在打包并传输汇总表...';
 
-            const data = await response.json();
+            let data;
+            try {
+                data = await response.json();
+            } catch (jsonErr) {
+                throw new Error(`服务器响应异常 (HTTP ${response.status})，Vercel 云端引擎正在重载部署，请稍后刷新重试。`);
+            }
             if (!response.ok || !data.success) {
                 throw new Error(data.error || '部门考勤核对汇总处理失败！');
             }
