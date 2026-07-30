@@ -1151,8 +1151,10 @@ def merge_attendance_files():
         }), 500
 
 
-@app.route('/api/verify_department', methods=['POST'])
+@app.route('/api/verify_department', methods=['GET', 'POST'])
 def verify_department_attendance():
+    if request.method == 'GET':
+        return jsonify({"success": False, "error": "该接口仅支持以 POST 方式上传并核对文件。若您看到了此提示，说明请求在传输中被强制重定向为了 GET 方法，请尝试清理缓存或检查网络。"}), 400
     logs = []
     logs.append("🔍 启动部门考勤核对汇总引擎...")
     try:
