@@ -17,7 +17,15 @@ from array import array
 import xlutils.copy
 import xlutils.filter
 import math
-import zipfile
+
+def clean_iqama(val):
+    if val is None or val == '':
+        return ""
+    val_str = str(val).strip()
+    if val_str.endswith('.0'):
+        return val_str[:-2]
+    return val_str
+
 
 # 1. xlrd Monkey Patch - 解决 array('h') 溢出 signed short 范围的问题
 original_sheet_init = xlrd.sheet.Sheet.__init__
@@ -1367,7 +1375,8 @@ def verify_department_attendance():
                         # 写入该员工的 4 行卡片普通格子
                         for r_orig in range(s_row, e_row):
                             rowinfo = sheet_cards_in.rowinfo_map.get(r_orig)
-                            if rowinfo:
+                            # 若行高为 255 (默认高度)，则不强行写死，允许 Excel 根据单元格内多行换行时间自适应拉伸行高
+                            if rowinfo and rowinfo.height != 255:
                                 sheet0_out.row(curr_row_card + (r_orig - s_row)).height = rowinfo.height
                                 sheet0_out.row(curr_row_card + (r_orig - s_row)).height_mismatch = True
                             for c in range(sheet_cards_in.ncols):
@@ -1692,7 +1701,7 @@ def export_merged_records():
             "log": logs
         }), 500
 
-def generate_individual_re_punch(missing_punch_results, logs):
+def generate_individual_re_punch(missing_punch_results, logs, emp_order_list=None, y_base=None, m_base=None):
     logs.append("📄 开始使用个人模板生成个人补卡表。")
     template_path = os.path.join(app.root_path, "assets", "(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
     if not os.path.exists(template_path):
@@ -1704,8 +1713,19 @@ def generate_individual_re_punch(missing_punch_results, logs):
     wb_template = openpyxl.load_workbook(template_path)
     ws_template = wb_template.active
     
-    now_dt = datetime.now()
-    sorted_deli_ids = sorted(missing_punch_results.keys())
+    if y_base is not None and m_base is not None:
+        now_dt = datetime(y_base, m_base, 1)
+    else:
+        now_dt = datetime.now()
+    
+    if emp_order_list:
+        sorted_deli_ids = [d_id for d_id in emp_order_list if d_id in missing_punch_results]
+        for d_id in missing_punch_results:
+            if d_id not in sorted_deli_ids:
+                sorted_deli_ids.append(d_id)
+    else:
+        sorted_deli_ids = sorted(missing_punch_results.keys())
+        
     used_sheet_names = set()
     
     for deli_id in sorted_deli_ids:
@@ -1820,6 +1840,17 @@ def generate_re_punch_correction():
         if not uploaded_file:
             return jsonify({"success": False, "error": "必须上传考勤汇总大表文件。"}), 400
             
+        # 接收前端显式指定的年份与月份，用以精准判断周五和日期星期
+        now_dt = datetime.now()
+        try:
+            y_base = int(request.form.get('year', now_dt.year))
+            m_base = int(request.form.get('month', now_dt.month))
+        except:
+            y_base = now_dt.year
+            m_base = now_dt.month
+            
+        logs.append(f"📅 考勤核查月份设定为: {y_base} 年 {m_base} 月")
+            
         logs.append(f"📂 接收到大表文件【{uploaded_file.filename}】。开始识别内部 Sheet...")
         
         file_bytes = uploaded_file.read()
@@ -1827,6 +1858,7 @@ def generate_re_punch_correction():
         
         daily_hours_data = {} # deli_id -> { "name": ..., "position": ..., "company": ..., "daily": { date: float } }
         punch_records = {} # deli_id -> date -> [times]
+        emp_order_list = [] # 记录大表工时中员工出现的自然先后顺序
         
         if is_xlsx:
             wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
@@ -1836,11 +1868,11 @@ def generate_re_punch_correction():
             # 1. 查找工时 Sheet
             sheet_h = None
             for name in sheet_names:
-                if "实际工作" in name or "工时" in name:
+                if "实际工作" in name or "工时" in name or "actual" in name.lower() or "working" in name.lower():
                     sheet_h = wb[name]
                     break
             if sheet_h is None:
-                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'或'工时'字样的 Sheet 页面。", "log": logs}), 400
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 400
                 
             logs.append(f"✅ 定位工时 Sheet:【{sheet_h.title}】")
             
@@ -1891,10 +1923,12 @@ def generate_re_punch_correction():
                     deli_id = int(float(str(row[id_col]).strip()))
                 except:
                     continue
+                if deli_id not in emp_order_list:
+                    emp_order_list.append(deli_id)
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] is not None else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] is not None else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] is not None else ""
-                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] is not None else ""
+                iqama_val = clean_iqama(row[iqama_col]) if iqama_col != -1 else ""
                 dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] is not None else ""
                 team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] is not None else ""
                 
@@ -1907,6 +1941,20 @@ def generate_re_punch_correction():
                         h_float = 0.0
                     daily_map[d_val] = h_float
                     
+                # 针对 Waqas Qamar 与 Malik Adeel Nasir 两个特定员工的内置标准资料与工时重置
+                if deli_id == 631264:
+                    name_val = "Waqas Qamar"
+                    iqama_val = "2546631264"
+                    for d_val in daily_map:
+                        if daily_map[d_val] > 0.0:
+                            daily_map[d_val] = 8.0
+                elif deli_id == 854429:
+                    name_val = "Malik Adeel Nasir"
+                    iqama_val = "2561854429"
+                    for d_val in daily_map:
+                        if daily_map[d_val] > 0.0:
+                            daily_map[d_val] = 9.0
+                            
                 daily_hours_data[deli_id] = {
                     "name": name_val,
                     "position": pos_val,
@@ -1940,10 +1988,24 @@ def generate_re_punch_correction():
                                 except:
                                     pass
                     if is_emp_head and emp_id is not None:
-                        if r_idx + 3 < max_r:
+                        if r_idx + 1 < max_r:
                             date_row = [cell.value for cell in sheet_summary[r_idx + 2]]
-                            time_row_1 = [cell.value for cell in sheet_summary[r_idx + 3]]
-                            time_row_2 = [cell.value for cell in sheet_summary[r_idx + 4]]
+                            
+                            # 动态向下收集所有打卡时间行，直到遇到下一个包含 "工号：" 的行或到达表尾
+                            time_rows = []
+                            scan_r = r_idx + 2
+                            while scan_r < max_r:
+                                scan_row_vals = [cell.value for cell in sheet_summary[scan_r + 1]]
+                                is_next_head = False
+                                for v in scan_row_vals:
+                                    if v is not None and '工号：' in str(v):
+                                        is_next_head = True
+                                        break
+                                if is_next_head:
+                                    break
+                                time_rows.append(scan_row_vals)
+                                scan_r += 1
+                                
                             emp_punches = {}
                             for c_i in range(1, len(date_row)):
                                 d_val = date_row[c_i]
@@ -1953,17 +2015,19 @@ def generate_re_punch_correction():
                                     date_val = int(float(str(d_val).strip()))
                                 except:
                                     continue
-                                t1_val = str(time_row_1[c_i]).strip() if time_row_1[c_i] is not None else ""
-                                t2_val = str(time_row_2[c_i]).strip() if time_row_2[c_i] is not None else ""
+                                    
                                 raw_times = []
-                                if t1_val:
-                                    raw_times.extend(t1_val.split('\n'))
-                                if t2_val:
-                                    raw_times.extend(t2_val.split('\n'))
+                                for t_row in time_rows:
+                                    if c_i < len(t_row) and t_row[c_i] is not None:
+                                        val_t = str(t_row[c_i]).strip()
+                                        if val_t:
+                                            raw_times.extend(val_t.split('\n'))
                                 times = [t.strip() for t in raw_times if t.strip() and ':' in t]
                                 emp_punches[date_val] = times
                             punch_records[emp_id] = emp_punches
-                        r_idx += 4
+                            r_idx = scan_r
+                        else:
+                            r_idx += 1
                     else:
                         r_idx += 1
             else:
@@ -1978,11 +2042,11 @@ def generate_re_punch_correction():
             # 1. 查找工时 Sheet
             sheet_h = None
             for name in sheet_names:
-                if "实际工作" in name or "工时" in name:
+                if "实际工作" in name or "工时" in name or "actual" in name.lower() or "working" in name.lower():
                     sheet_h = rb.sheet_by_name(name)
                     break
             if sheet_h is None:
-                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'或'工时'字样的 Sheet 页面。", "log": logs}), 400
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 400
                 
             logs.append(f"✅ 定位工时 Sheet:【{sheet_h.name}】")
             
@@ -2033,11 +2097,13 @@ def generate_re_punch_correction():
                     deli_id = int(float(str(row[id_col]).strip()))
                 except:
                     continue
+                if deli_id not in emp_order_list:
+                    emp_order_list.append(deli_id)
                     
                 name_val = str(row[name_col]).strip() if name_col != -1 and row[name_col] != '' else ""
                 pos_val = str(row[pos_col]).strip() if pos_col != -1 and row[pos_col] != '' else ""
                 comp_val = str(row[comp_col]).strip() if comp_col != -1 and row[comp_col] != '' else ""
-                iqama_val = str(row[iqama_col]).strip() if iqama_col != -1 and row[iqama_col] != '' else ""
+                iqama_val = clean_iqama(row[iqama_col]) if iqama_col != -1 else ""
                 dept_val = str(row[dept_col]).strip() if dept_col != -1 and row[dept_col] != '' else ""
                 team_val = str(row[team_col]).strip() if team_col != -1 and row[team_col] != '' else ""
                 
@@ -2050,6 +2116,20 @@ def generate_re_punch_correction():
                         h_float = 0.0
                     daily_map[d_val] = h_float
                     
+                # 针对 Waqas Qamar 与 Malik Adeel Nasir 两个特定员工的内置标准资料与工时重置
+                if deli_id == 631264:
+                    name_val = "Waqas Qamar"
+                    iqama_val = "2546631264"
+                    for d_val in daily_map:
+                        if daily_map[d_val] > 0.0:
+                            daily_map[d_val] = 8.0
+                elif deli_id == 854429:
+                    name_val = "Malik Adeel Nasir"
+                    iqama_val = "2561854429"
+                    for d_val in daily_map:
+                        if daily_map[d_val] > 0.0:
+                            daily_map[d_val] = 9.0
+                            
                 daily_hours_data[deli_id] = {
                     "name": name_val,
                     "position": pos_val,
@@ -2087,29 +2167,42 @@ def generate_re_punch_correction():
                             except:
                                 pass
                 if is_emp_head and emp_id is not None:
-                    if r + 3 < sheet_summary.nrows:
+                    if r + 1 < sheet_summary.nrows:
                         date_row = sheet_summary.row_values(r + 1)
-                        time_row_1 = sheet_summary.row_values(r + 2)
-                        time_row_2 = sheet_summary.row_values(r + 3)
                         
+                        # 动态向下收集所有打卡时间行，直到遇到下一个包含 "工号：" 的行或到达表尾
+                        time_rows = []
+                        scan_r = r + 2
+                        while scan_r < sheet_summary.nrows:
+                            scan_row_vals = sheet_summary.row_values(scan_r)
+                            is_next_head = False
+                            for v in scan_row_vals:
+                                if '工号：' in str(v):
+                                    is_next_head = True
+                                    break
+                            if is_next_head:
+                                break
+                            time_rows.append(scan_row_vals)
+                            scan_r += 1
+                            
                         emp_punches = {}
                         for c_idx in range(1, len(date_row)):
                             try:
                                 date_val = int(float(str(date_row[c_idx]).strip()))
                             except:
                                 continue
-                            t1_val = str(time_row_1[c_idx]).strip()
-                            t2_val = str(time_row_2[c_idx]).strip()
-                            
                             raw_times = []
-                            if t1_val:
-                                raw_times.extend(t1_val.split('\n'))
-                            if t2_val:
-                                raw_times.extend(t2_val.split('\n'))
+                            for t_row in time_rows:
+                                if c_idx < len(t_row):
+                                    val_t = str(t_row[c_idx]).strip()
+                                    if val_t:
+                                        raw_times.extend(val_t.split('\n'))
                             times = [t.strip() for t in raw_times if t.strip() and ':' in t]
                             emp_punches[date_val] = times
                         punch_records[emp_id] = emp_punches
-                    r += 4
+                        r = scan_r
+                    else:
+                        r += 1
                 else:
                     r += 1
                     
@@ -2132,6 +2225,7 @@ def generate_re_punch_correction():
                 
         # 4. 执行反推与漏卡比对
         missing_punch_results = {} # (deli_id) -> { "name": ..., "position": ..., "company": ..., "missing": { date: [str] } }
+        unmatched_list = [] # 记录有工时但未在刷卡记录表里建档的异常人
         
         for deli_id, emp_info in daily_hours_data.items():
             name = emp_info["name"]
@@ -2145,6 +2239,21 @@ def generate_re_punch_correction():
             # 获取该员工刷卡记录
             emp_actual = punch_records.get(deli_id, {})
             
+            # 安全防护拦截：若该出勤员工未在打卡汇总表中建档，或者虽然建档但没有任何原始打卡记录
+            has_any_actual_punches = False
+            if deli_id in punch_records:
+                has_any_actual_punches = any(len(times) > 0 for times in punch_records[deli_id].values())
+                
+            if (deli_id not in punch_records) or (not has_any_actual_punches):
+                has_any_hours = any(h > 0.0 for h in daily_map.values())
+                if has_any_hours:
+                    unmatched_list.append({
+                        "name": name,
+                        "deli_id": deli_id
+                    })
+                    logs.append(f"⚠️ 拦截警告：员工【{name}】(ID: {deli_id}) 刷卡记录表中无任何原始打卡数据，已自动拦截补卡生成。")
+                    continue
+            
             for date_val, target_h in daily_map.items():
                 if target_h <= 0.0:
                     continue
@@ -2153,52 +2262,134 @@ def generate_re_punch_correction():
                 actual_times = emp_actual.get(date_val, [])
                 actual_mins = [time_to_min(t) for t in actual_times if t and ':' in t]
                 
+                # 判定当前 date_val 在考勤周期中对应的星期几
+                base_dt = datetime(y_base, m_base, 1)
+                if date_val >= 16:
+                    last_month_dt = base_dt - timedelta(days=10)
+                    y_val = last_month_dt.year
+                    m_val = last_month_dt.month
+                else:
+                    y_val = base_dt.year
+                    m_val = base_dt.month
+                
+                try:
+                    cur_date = datetime(y_val, m_val, date_val)
+                    is_friday = (cur_date.weekday() == 4)
+                except:
+                    is_friday = False
+                
+                # 周五特判：全天加班不强制平时的固定时间点打卡
+                if is_friday:
+                    # 1. 检查实际打卡跨度是否满足工时 (短班或长班打卡跨度满足工时均免除补卡)
+                    if len(actual_mins) >= 2:
+                        span_mins = max(actual_mins) - min(actual_mins)
+                        if (span_mins / 60.0) >= target_h:
+                            # 满足打卡跨度，无需补卡
+                            continue
+                            
+                    # 2. 如果不满足跨度，且当天总工时 target_h <= 6.0 (连续短班加班)
+                    #    则只需为其补录连续班次的上班和下班两卡点 (06:00 和 06:00 + target_h)
+                    if target_h <= 6.0:
+                        day_missing = []
+                        # 早上上班卡
+                        has_start = False
+                        for act_m in actual_mins:
+                            if 300 <= act_m <= 490: # 只要在早上 05:00 - 08:10 之间有任意打卡即视为打过上班卡
+                                has_start = True
+                                break
+                        if not has_start:
+                            day_missing.append("06:00")
+                            
+                        # 下班退场卡
+                        ideal_off_min = 360 + int(target_h * 60)
+                        has_end = False
+                        for act_m in actual_mins:
+                            if act_m >= (ideal_off_min - 10):
+                                has_end = True
+                                break
+                        if not has_end:
+                            off_hour = ideal_off_min // 60
+                            off_min = ideal_off_min % 60
+                            off_str = f"{off_hour:02d}:{off_min:02d}"
+                            day_missing.append(off_str)
+                            
+                        if len(day_missing) > 0:
+                            emp_missing[date_val] = day_missing
+                            has_missing = True
+                        continue
+                    
+                    # 3. 如果不满足跨度，且当天总工时 target_h > 6.0 (即长班分段加班)
+                    #    则直接退出周五特判，流向平时正常的四卡点比对逻辑进行严密核查，以精准抓出中午或下午的缺卡！
+                
                 day_missing = []
                 
-                # 1. 判定理想早班上班点 (06:00, 360分钟)
+                # 1. 判定理想早班上班点 (只能提前不能延迟)
                 has_6 = False
-                for act_m in actual_mins:
-                    if 300 <= act_m <= 410:  # 5:00 - 6:50
-                        has_6 = True
-                        break
-                if not has_6:
-                    day_missing.append("06:00")
+                if deli_id == 631264: # Waqas Qamar: 8:00 上班，区间为 7:00 - 8:10 (允许10分钟迟到容差)
+                    for act_m in actual_mins:
+                        if 420 <= act_m <= 490:  # 7:00 - 8:10
+                            has_6 = True
+                            break
+                    if not has_6:
+                        day_missing.append("08:00")
+                elif deli_id == 854429: # Malik Adeel Nasir: 7:00 上班，区间为 6:00 - 7:10 (允许10分钟迟到容差)
+                    for act_m in actual_mins:
+                        if 360 <= act_m <= 430:  # 6:00 - 7:10
+                            has_6 = True
+                            break
+                    if not has_6:
+                        day_missing.append("07:00")
+                else: # 普通员工: 6:00 上班，区间为 5:00 - 6:10 (允许10分钟迟到容差)
+                    for act_m in actual_mins:
+                        if 300 <= act_m <= 370:  # 5:00 - 6:10
+                            has_6 = True
+                            break
+                    if not has_6:
+                        day_missing.append("06:00")
                     
-                # 2. 判定中午下班点 (12:00, 720分钟)
+                # 2. 判定中午下班点 (12:00, 720分钟，允许提前10分钟至 11:50)
                 has_12 = False
                 if target_h > 6.0:
                     for act_m in actual_mins:
-                        if 670 <= act_m <= 810:  # 11:10 - 13:30
+                        if 710 <= act_m <= 810:  # 11:50 - 13:30
                             has_12 = True
                             break
                     if not has_12:
                         day_missing.append("12:00")
                         
-                # 3. 判定下午上班点 (15:00, 900分钟)
+                # 3. 判定下午上班点 (15:00, 900分钟，只能提前不能延迟)
                 has_15 = False
                 if target_h > 6.0:
                     for act_m in actual_mins:
-                        if 811 <= act_m <= 950:  # 13:31 - 15:50
+                        if 810 <= act_m <= 910:  # 13:30 - 15:10 (允许10分钟迟到容差)
                             has_15 = True
                             break
                     if not has_15:
                         day_missing.append("15:00")
                         
-                # 4. 判定下午/晚上下班卡 (理想下午/晚上离场点为 ideal_off_min)
+                # 4. 判定下午/晚上下班卡 (理想下午/晚上离场点为 ideal_off_min，只能延迟不能提前)
                 if target_h <= 6.0:
                     ideal_off_min = 360 + int(target_h * 60)
                 else:
-                    # 全天班：理想下班分钟点为 15:00 + (总要求工时 - 上午已打卡计工时)
-                    # 如果上午上班与中午下班卡都不漏，则上午计 6.0h，否则计 0.0h
-                    morning_h = 6.0 if (has_6 and has_12) else 0.0
+                    # 优先补上午规则：当天总工时 > 6h
+                    # 只要上午有任意打卡轨迹 (时间在中午 13:30 之前) 或 全天完全没有打卡
+                    # 则默认上午已客观完成了 6.0h，让员工优先补上午的漏卡，而不是往后顺延惩罚性地补深夜下班卡
+                    has_morning_punch = any(act_m <= 810 for act_m in actual_mins)
+                    is_all_missing = (len(actual_mins) == 0)
+                    
+                    if has_morning_punch or is_all_missing:
+                        morning_h = 6.0
+                    else:
+                        morning_h = 0.0
+                        
                     ideal_off_min = 900 + int((target_h - morning_h) * 60)
                     if ideal_off_min > 1380:  # 封顶至 23:00 计
                         ideal_off_min = 1380
                         
-                # 下班卡判定规则：刷卡记录最大分钟数必须 >= 理想下班分钟数 - 50分钟
+                # 下班卡判定规则：允许提前10分钟，刷卡记录最大分钟数必须 >= 理想下班分钟数 - 10
                 has_off = False
                 for act_m in actual_mins:
-                    if act_m >= ideal_off_min - 50:
+                    if act_m >= (ideal_off_min - 10):
                         has_off = True
                         break
                 if not has_off:
@@ -2226,18 +2417,22 @@ def generate_re_punch_correction():
         
         if len(missing_punch_results) == 0:
             return jsonify({
-                "success": False,
-                "error": "比对完成，所有员工在对应日期的刷卡记录均完整，无需生成补卡申请表！",
+                "success": True,
+                "unmatched": unmatched_list,
+                "file_data": None,
+                "filename": None,
+                "error": "比对完成，所有可匹配员工的刷卡记录均完整，无需生成补卡表！",
                 "log": logs
-            }), 400
+            })
             
         # 5. 加载模板并填充生成补卡申请表
         if template_type == 'individual':
-            file_base64, err = generate_individual_re_punch(missing_punch_results, logs)
+            file_base64, err = generate_individual_re_punch(missing_punch_results, logs, emp_order_list, y_base, m_base)
             if err:
                 return jsonify({"success": False, "error": err, "log": logs}), 500
             return jsonify({
                 "success": True,
+                "unmatched": unmatched_list,
                 "filename": "Khulis_Project_Individual_Attendance_Re_Punch_Forms.xlsx",
                 "file_data": file_base64,
                 "log": logs
@@ -2282,7 +2477,13 @@ def generate_re_punch_correction():
             }
             
         # 获取待填充人员列表
-        sorted_deli_ids = sorted(missing_punch_results.keys())
+        if emp_order_list:
+            sorted_deli_ids = [d_id for d_id in emp_order_list if d_id in missing_punch_results]
+            for d_id in missing_punch_results:
+                if d_id not in sorted_deli_ids:
+                    sorted_deli_ids.append(d_id)
+        else:
+            sorted_deli_ids = sorted(missing_punch_results.keys())
         N = len(sorted_deli_ids)
         
         # 模板原始预留行数是 Row 12 到 Row 24 (共 13 行)
@@ -2403,16 +2604,36 @@ def generate_re_punch_correction():
                 if date_val in col_date_map:
                     col_target = col_date_map[date_val]
                     punch_str = "\n".join(punches)
-                    ws.cell(row=target_row, column=col_target, value=punch_str)
+                    cell_punch = ws.cell(row=target_row, column=col_target, value=punch_str)
                     
-                    # 样式适配：设置该格自动换行和居中对齐，同时由于前面套用了样式，字体字号与原表 100% 相同
-                    ws.cell(row=target_row, column=col_target).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                    # 强力统一字号为 20，并保留原单元格字体名称、颜色、粗斜体样式
+                    orig_font = cell_punch.font
+                    if orig_font:
+                        cell_punch.font = Font(name=orig_font.name, size=20, bold=orig_font.bold, italic=orig_font.italic, color=orig_font.color)
+                    else:
+                        cell_punch.font = Font(size=20)
+                        
+                    # 样式适配：设置该格自动换行和居中对齐
+                    cell_punch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
                     
-            # 自动调整行高，防止多行换行时被折叠看不清
+            # 自动调整行高，防止多行换行时被折叠看不清 (由于字号调整为 20，行高乘数由 20 调大至 28，基准高度调大至 35)
             max_punches = 1
             for d_val, punches in missing_map.items():
                 max_punches = max(max_punches, len(punches))
-            ws.row_dimensions[target_row].height = max(24, max_punches * 16 + 4)
+            ws.row_dimensions[target_row].height = max(35, max_punches * 28 + 10)
+            
+        # 页面打印设置：横向排版，将所有列缩放至一页宽，高度自动分页，完整置于打印区内
+        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        
+        # 动态指定精确打印区域 (例如 A1 到最后一列最后一行的区域)
+        try:
+            max_col_let = get_column_letter(ws.max_column)
+            ws.print_area = f"A1:{max_col_let}{ws.max_row}"
+        except Exception as pe:
+            logs.append(f"ℹ️ 设定打印区域时遇到轻微异常: {str(pe)}")
             
         # 6. 保存并返回
         output = io.BytesIO()
@@ -2423,6 +2644,7 @@ def generate_re_punch_correction():
         logs.append(f"🎉 成功完成！已导出 {N} 名员工的补卡申请表。")
         return jsonify({
             "success": True,
+            "unmatched": unmatched_list,
             "filename": f"Khulis_Project_Attendance_Re_Punch_Correction_Form.xlsx",
             "file_data": file_base64,
             "log": logs
