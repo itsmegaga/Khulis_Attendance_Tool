@@ -406,6 +406,7 @@ export default function WeeklyCheck({
           changeKey: 'status',
           before: mainPerson ? '离职 (Off)' : '无记录',
           after: '在职 (On)', // 在职状态展示
+          hasMobData: hasMob, // 注入安全培训库关联标识
           tempPerson: {
             ...reconPerson,
             passport: mobPerson ? mobPerson.passport : (reconPerson.passport || ''),
@@ -1091,6 +1092,25 @@ export default function WeeklyCheck({
                                     onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'entryDate', diff.tempPerson.entryDate || todayStr); }}
                                   >
                                     {diff.tempPerson.entryDate || todayStr}
+                                    {diff.hasMobData && (
+                                      <span 
+                                        style={{ 
+                                          marginLeft: '4px', 
+                                          fontSize: '10px', 
+                                          padding: '1px 5px', 
+                                          backgroundColor: '#10b981', 
+                                          color: 'white', 
+                                          borderRadius: '3px',
+                                          fontWeight: 'bold',
+                                          display: 'inline-block',
+                                          verticalAlign: 'middle',
+                                          lineHeight: '1.2'
+                                        }}
+                                        title="已关联安全培训库校准"
+                                      >
+                                        🛡️ 安
+                                      </span>
+                                    )}
                                   </strong>
                                 )}
                                 )
