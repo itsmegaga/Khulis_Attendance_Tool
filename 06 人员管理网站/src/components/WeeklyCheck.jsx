@@ -62,6 +62,20 @@ export default function WeeklyCheck({
     if (field === 'leftDate') {
       setLeftDates(prev => ({ ...prev, [iqama]: valToSave }));
     } else {
+      if (field === 'iqama') {
+        if (!valToSave) {
+          addToast('IQAMA 号不能为空！', 'error');
+          setEditingDiffCell(null);
+          return;
+        }
+        const alreadyExists = reconList.some(item => item.iqama === valToSave && item.iqama !== iqama);
+        if (alreadyExists) {
+          addToast(`修改失败：IQAMA 号 [${valToSave}] 已在当前盘点名单中存在！`, 'warning');
+          setEditingDiffCell(null);
+          return;
+        }
+      }
+      
       setReconList(prev => prev.map(item => {
         if (item.iqama === iqama) {
           return { ...item, [field]: valToSave };
@@ -352,6 +366,11 @@ export default function WeeklyCheck({
       if (!mainPerson || mainPerson.onJobStatus === 'Off') {
         const mobPerson = (mobilisationList || []).find(mob => mob.iqama === reconPerson.iqama);
         const entryDate = reconPerson.entryDate || (mobPerson ? mobPerson.entryDate : '') || new Date().toISOString().split('T')[0];
+        
+        // 自动将安全培训暂存库的人员入场时间联动回写写入到盘点记录中
+        if (!reconPerson.entryDate && mobPerson && mobPerson.entryDate) {
+          reconPerson.entryDate = mobPerson.entryDate;
+        }
         
         // 依据当前周度比对及同步的系统时间确定备注里的月日（如 7月12日）
         let formattedComment = '周度盘点自动录入';
@@ -969,7 +988,24 @@ export default function WeeklyCheck({
                             diff.name
                           )}
                         </td>
-                        <td>{diff.iqama}</td>
+                        <td
+                          className={diff.type !== '减少' ? 'editable-cell' : ''}
+                          onClick={() => diff.type !== '减少' && startDiffEdit(diff.iqama, 'iqama', diff.iqama)}
+                          style={{ fontWeight: '500' }}
+                        >
+                          {isEditingCell(diff.iqama, 'iqama') ? (
+                            <input
+                              className="cell-input"
+                              value={diffEditValue}
+                              onChange={e => setDiffEditValue(e.target.value)}
+                              onBlur={() => saveDiffEdit(diff.iqama, 'iqama')}
+                              onKeyDown={e => e.key === 'Enter' && saveDiffEdit(diff.iqama, 'iqama')}
+                              autoFocus
+                            />
+                          ) : (
+                            diff.iqama
+                          )}
+                        </td>
                         <td style={{ color: 'var(--text-secondary)' }}>
                           {diff.type === '新增' ? (() => {
                             const reconPerson = reconList.find(p => p.iqama === diff.iqama);
@@ -1052,9 +1088,9 @@ export default function WeeklyCheck({
                                   <strong 
                                     className="editable-cell" 
                                     style={{ cursor: 'pointer', borderBottom: '1px dashed var(--color-primary)', padding: '0 4px' }}
-                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'entryDate', reconPerson.entryDate || todayStr); }}
+                                    onClick={(e) => { e.stopPropagation(); startDiffEdit(diff.iqama, 'entryDate', diff.tempPerson.entryDate || todayStr); }}
                                   >
-                                    {reconPerson.entryDate || todayStr}
+                                    {diff.tempPerson.entryDate || todayStr}
                                   </strong>
                                 )}
                                 )
