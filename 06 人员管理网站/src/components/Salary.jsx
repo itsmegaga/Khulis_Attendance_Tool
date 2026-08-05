@@ -433,6 +433,7 @@ export default function Salary({
   const [freeAttendanceFileName, setFreeAttendanceFileName] = useState('');
   const [freeAttendanceFileSelected, setFreeAttendanceFileSelected] = useState(null);
   const [freeAdjustFileName, setFreeAdjustFileName] = useState('');
+  const [freeDefaultDbFileName, setFreeDefaultDbFileName] = useState('');
 
   const [freeArchivesList, setFreeArchivesList] = useState(() => {
     try {
@@ -1167,6 +1168,112 @@ export default function Salary({
     const file = e.dataTransfer.files[0];
     if (file) {
       await processDefaultDbFile(file);
+    }
+  };
+
+  const processFreeDefaultDbFile = async (file) => {
+    if (!file) return;
+
+    if (!window.confirm("上传默认薪资表将覆盖整个界面的 Freelancer 基础配置，确定执行吗？")) return;
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const reader = new FileReader();
+      
+      reader.onload = async (event) => {
+        const buffer = event.target.result;
+        await workbook.xlsx.load(buffer);
+        let wsSal = null;
+        workbook.worksheets.forEach(sheet => {
+          if (sheet.name.includes('Salary') || sheet.name.includes('工资')) wsSal = sheet;
+        });
+        if (!wsSal) wsSal = workbook.worksheets[0];
+        
+        let loaded = [];
+        let no = 1;
+        
+        wsSal.eachRow((row, rowNumber) => {
+          if (rowNumber < 4) return;
+          const name = row.getCell(2).value;
+          const pos = row.getCell(3).value;
+          const iqama = row.getCell(4).value;
+          
+          if (!name || String(name).includes('合计') || String(name).toLowerCase().includes('total')) return;
+          
+          let iqamaStr = '';
+          try {
+            iqamaStr = String(Math.floor(Number(iqama))).trim();
+          } catch(err) {
+            iqamaStr = String(iqama).trim();
+          }
+          
+          const basic = Number(row.getCell(10).value) || 0;
+          const perf = Number(row.getCell(11).value) || 0;
+          const housing = Number(row.getCell(12).value) || 0;
+          const food = Number(row.getCell(13).value) || 0;
+          const other = Number(row.getCell(14).value) || 0;
+          const remark = row.getCell(25).value || '';
+          
+          const iban = row.getCell(28).value || '';
+          const bankName = row.getCell(29).value || '';
+          
+          let normalH = 10;
+          if (String(name).toLowerCase().includes('waqas qamar')) normalH = 8;
+          if (String(name).toLowerCase().includes('malik adeel')) normalH = 9;
+          
+          loaded.push({
+            no,
+            name: String(name).trim(),
+            type: 'Freelancer',
+            iqama: iqamaStr,
+            position: String(pos || 'Helper').trim(),
+            normal_h: normalH,
+            basic,
+            performance: perf,
+            housing,
+            food,
+            other,
+            iban: String(iban).trim(),
+            bank_name: String(bankName).trim(),
+            backpay: 0.0,
+            bonus: 0.0,
+            remark: String(remark).trim()
+          });
+          no++;
+        });
+        
+        if (loaded.length === 0) {
+          addToast("未从 Excel 中解析到合法的 Freelancer 工资配置记录！", "error");
+          return;
+        }
+        
+        const nonFreelancers = employeeData.filter(emp => emp.type !== 'Freelancer');
+        const mergedList = [...nonFreelancers, ...loaded];
+        
+        setEmployeeData(mergedList);
+        localStorage.setItem('gepec_salary_calc_db', JSON.stringify(mergedList));
+        setOriginalDbData(JSON.parse(JSON.stringify(mergedList)));
+        setFreeDefaultDbFileName(file.name);
+        addToast(`🎉 成功解析并批量导入了 ${loaded.length} 名 Freelancer 员工薪资配置！`, 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    } catch(err) {
+      alert("解析 Freelancer 配置数据库失败: " + err.message);
+    }
+  };
+
+  const handleFreeDefaultDbUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      await processFreeDefaultDbFile(file);
+    }
+  };
+
+  const onFreeDefaultDbDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      await processFreeDefaultDbFile(file);
     }
   };
 
@@ -4320,6 +4427,27 @@ export default function Salary({
                 accept=".xlsx,.xls" 
                 style={{ display: 'none' }}
                 onChange={handleFreeAdjustFileSelect}
+              />
+            </div>
+
+            {/* 第四栏：默认薪资库导入拖拽卡片 (绿色，完美匹配) */}
+            <div 
+              className="calc-drag-box" 
+              style={{ borderColor: 'var(--color-success, #10b981)' }}
+              onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('dragover'); }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('dragover')}
+              onDrop={isFreeHistoricalView ? null : onFreeDefaultDbDrop}
+              onClick={isFreeHistoricalView ? null : () => document.getElementById('calc-free-db-file').click()}
+            >
+              <span className="upload-icon" style={{ color: 'var(--color-success, #10b981)' }}>⚙️</span>
+              <p className="drag-text">拖拽或点击导入<b>Freelancer配置表</b></p>
+              {freeDefaultDbFileName && <span className="preview-txt" style={{ color: 'var(--color-success, #10b981)' }}>{freeDefaultDbFileName}</span>}
+              <input 
+                id="calc-free-db-file" 
+                type="file" 
+                accept=".xlsx,.xls" 
+                style={{ display: 'none' }}
+                onChange={handleFreeDefaultDbUpload}
               />
             </div>
           </section>
