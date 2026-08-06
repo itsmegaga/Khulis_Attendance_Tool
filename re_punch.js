@@ -9,11 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressBarFill = document.getElementById('progressBarFill');
     const progressStatus = document.getElementById('progressStatus');
 
-    // 助手元素
-    const dropZoneHelper = document.getElementById('dropZoneHelper');
-    const fileInputHelper = document.getElementById('fileInputHelper');
-    const helperFileNamePreview = document.getElementById('helperFileNamePreview');
-    const generateHelperBtn = document.getElementById('generateHelperBtn');
+
 
     const consoleBox = document.getElementById('consoleBox');
     const consoleContent = document.getElementById('consoleContent');
@@ -25,7 +21,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const errorMsg = document.getElementById('errorMsg');
 
     let selectedFile = null;
-    let selectedHelperFile = null;
+
+    // 初始化默认月份为当前月
+    const dateSelect = document.getElementById('dateSelect');
+    if (dateSelect) {
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        dateSelect.value = `${yyyy}-${mm}`;
+    }
+
 
     let resultFileBase64 = null;
     let resultFilename = 'Attendance_Correction_Application_Form.xlsx';
@@ -50,25 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
         generateBtn.disabled = false;
     }
 
-    // 2. 选填助手上传处理
-    dropZoneHelper.addEventListener('click', () => fileInputHelper.click());
-    fileInputHelper.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            handleHelperFile(e.target.files[0]);
-        }
-    });
-    setupDragDrop(dropZoneHelper, handleHelperFile);
 
-    function handleHelperFile(file) {
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (ext !== 'xlsx' && ext !== 'xls') {
-            alert('上传大表必须是 .xlsx 或 .xls 格式！');
-            return;
-        }
-        selectedHelperFile = file;
-        helperFileNamePreview.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
-        generateHelperBtn.disabled = false;
-    }
 
     function setupDragDrop(zone, fileHandler) {
         zone.addEventListener('dragover', (e) => {
@@ -115,10 +102,33 @@ document.addEventListener('DOMContentLoaded', () => {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }
 
-    // 4. 开始比对并自动生成补卡表
-    generateBtn.addEventListener('click', async () => {
-        if (!selectedFile) return;
+    // 弹窗元素获取
+    const templateModal = document.getElementById('templateModal');
+    const selectIndividualBtn = document.getElementById('selectIndividualBtn');
+    const selectTeamBtn = document.getElementById('selectTeamBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
 
+    // 4. 开始比对并自动生成补卡表 (拦截生成按钮并弹窗)
+    generateBtn.addEventListener('click', () => {
+        if (!selectedFile) return;
+        templateModal.style.display = 'flex';
+    });
+
+    closeModalBtn.addEventListener('click', () => {
+        templateModal.style.display = 'none';
+    });
+
+    selectIndividualBtn.addEventListener('click', () => {
+        templateModal.style.display = 'none';
+        triggerGenerate('individual');
+    });
+
+    selectTeamBtn.addEventListener('click', () => {
+        templateModal.style.display = 'none';
+        triggerGenerate('team');
+    });
+
+    async function triggerGenerate(templateType) {
         // 重置 UI
         errorBanner.style.display = 'none';
         resultArea.style.display = 'none';
@@ -133,6 +143,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const formData = new FormData();
             formData.append('file', selectedFile);
+            formData.append('template_type', templateType); // 传入选择的模板类型
+
+            if (dateSelect && dateSelect.value) {
+                const parts = dateSelect.value.split('-');
+                if (parts.length === 2) {
+                    formData.append('year', parts[0]);
+                    formData.append('month', parts[1]);
+                    appendLog(`📅 考勤核查基准年份确认为: ${parts[0]} 年，月份确认为: ${parts[1]} 月`);
+                }
+            }
 
             progressBarFill.style.width = '60%';
             progressStatus.textContent = '正在提交至后端单文件比对引擎...';
@@ -156,12 +176,37 @@ document.addEventListener('DOMContentLoaded', () => {
                 data.log.forEach(l => appendLog(l));
             }
 
+            // 获取并处理异常未建档名单
+            const unmatchedBanner = document.getElementById('unmatchedBanner');
+            const unmatchedNames = document.getElementById('unmatchedNames');
+            if (data.unmatched && data.unmatched.length > 0) {
+                const namesStr = data.unmatched.map(emp => `${emp.name} (ID: ${emp.deli_id})`).join('、');
+                unmatchedNames.textContent = namesStr;
+                unmatchedBanner.style.display = 'block';
+            } else {
+                unmatchedBanner.style.display = 'none';
+            }
+
             resultFileBase64 = data.file_data;
             resultFilename = data.filename || 'Khulis_Project_Attendance_Correction_Application_Form.xlsx';
 
             progressBarFill.style.width = '100%';
             progressStatus.textContent = '自动生成完成！';
-            appendLog('🎉 补卡申请表自适应生成完毕，已准备就绪。');
+            
+            const successTitle = document.getElementById('successTitle');
+            const successDesc = document.getElementById('successDesc');
+            
+            if (resultFileBase64) {
+                downloadResultBtn.style.display = 'block';
+                successTitle.textContent = '补卡申请表自动生成完成！';
+                successDesc.textContent = '已动态自适应格式排版，并填充生成标准的补卡申请表。';
+                appendLog('🎉 补卡申请表自适应生成完毕，已准备就绪。');
+            } else {
+                downloadResultBtn.style.display = 'none';
+                successTitle.textContent = '比对分析核查完成！';
+                successDesc.textContent = data.error || '所有可匹配员工的刷卡记录均完整，无需生成补卡表。';
+                appendLog('ℹ️ 核查完成。可匹配员工均已正常打卡，无漏卡记录。');
+            }
 
             resultArea.style.display = 'block';
 
@@ -174,82 +219,9 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             generateBtn.disabled = false;
         }
-    });
+    }
 
-    // 5. 助手开始生成工时 Sheet 并下载
-    generateHelperBtn.addEventListener('click', async () => {
-        if (!selectedHelperFile) return;
 
-        // 重置 UI
-        errorBanner.style.display = 'none';
-        resultArea.style.display = 'none';
-        consoleContent.innerHTML = '';
-        progressContainer.style.display = 'block';
-        generateHelperBtn.disabled = true;
-
-        try {
-            progressBarFill.style.width = '30%';
-            progressStatus.textContent = '正在读取前 3 个 Sheet 的文件...';
-            appendLog('🚀 启动工时计算助手。正在载入大表文件数据...');
-
-            const formData = new FormData();
-            formData.append('file', selectedHelperFile);
-
-            progressBarFill.style.width = '60%';
-            progressStatus.textContent = '正在核算每日工时并追加 Sheet...';
-            appendLog('📤 正在将大表推送至后端，开始定位名单与打卡数据并批量计算工时...');
-
-            const response = await fetch('/api/append_work_hours_sheet', {
-                method: 'POST',
-                body: formData
-            });
-
-            progressBarFill.style.width = '80%';
-            progressStatus.textContent = '正在打包并输出高保真 Excel 文件...';
-
-            const data = await response.json();
-            if (!response.ok || !data.success) {
-                throw new Error(data.error || '工时 Sheet 追加生成失败！');
-            }
-
-            // 输出日志
-            if (data.log) {
-                data.log.forEach(l => appendLog(l));
-            }
-
-            progressBarFill.style.width = '100%';
-            progressStatus.textContent = '工时大表追加生成完成！';
-            appendLog('🎉 成功追加“实际工作工时”Sheet 页，已触发下载。请将下载到的新大表放入上方主入口生成补卡申请表！');
-
-            // 触发下载
-            const byteCharacters = atob(data.file_data);
-            const byteNumbers = new Array(byteCharacters.length);
-            for (let i = 0; i < byteCharacters.length; i++) {
-                byteNumbers[i] = byteCharacters.charCodeAt(i);
-            }
-            const byteArray = new Uint8Array(byteNumbers);
-            
-            const isXlsx = data.filename.toLowerCase().endsWith('.xlsx');
-            const mimeType = isXlsx ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.ms-excel';
-            const blob = new Blob([byteArray], { type: mimeType });
-
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
-            link.download = data.filename || 'Attendance_Summary_With_Hours.xlsx';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-
-        } catch (err) {
-            progressBarFill.style.width = '0%';
-            progressStatus.textContent = '助手处理出错';
-            errorBanner.style.display = 'flex';
-            errorMsg.textContent = err.message;
-            appendLog(`❌ 助手错误：${err.message}`);
-        } finally {
-            generateHelperBtn.disabled = false;
-        }
-    });
 
     // 6. 点击下载补卡表
     downloadResultBtn.addEventListener('click', () => {
