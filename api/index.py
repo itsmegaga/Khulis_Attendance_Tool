@@ -2453,6 +2453,7 @@ def generate_re_punch_correction():
                 "unmatched": unmatched_list,
                 "filename": "Khulis_Project_Individual_Attendance_Re_Punch_Forms.xlsx",
                 "file_data": file_base64,
+                "file_base64": file_base64,
                 "log": logs
             })
             
@@ -2661,6 +2662,7 @@ def generate_re_punch_correction():
             "unmatched": unmatched_list,
             "filename": f"Khulis_Project_Attendance_Re_Punch_Correction_Form.xlsx",
             "file_data": file_base64,
+            "file_base64": file_base64,
             "log": logs
         })
         

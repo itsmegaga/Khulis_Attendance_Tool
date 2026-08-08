@@ -246,7 +246,7 @@ document.addEventListener('DOMContentLoaded', () => {
             progressStatus.textContent = currentLang === 'zh' ? '🎉 补卡申请表导出就绪！' : '🎉 Missed punch form ready for download!';
             appendLog(currentLang === 'zh' ? '✨ 智能反推与 Excel 排版完成，文件已生成！' : '✨ Smart tracing and Excel formatting complete. File generated!');
 
-            resultFileBase64 = data.file_base64;
+            resultFileBase64 = data.file_data || data.file_base64 || data.data;
             if (data.filename) {
                 resultFilename = data.filename;
             } else {
@@ -273,12 +273,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 5. 点击下载
     downloadResultBtn.addEventListener('click', () => {
-        if (!resultFileBase64) return;
-        const link = document.createElement('a');
-        link.href = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${resultFileBase64}`;
-        link.download = resultFilename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        if (!resultFileBase64) {
+            alert(currentLang === 'zh' ? '暂无可下载的文件数据，请重新生成。' : 'No file data available, please re-generate.');
+            return;
+        }
+        try {
+            const byteCharacters = atob(resultFileBase64);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+            const blob = new Blob([byteArray], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = resultFilename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (e) {
+            console.error('Blob download fallback:', e);
+            const link = document.createElement('a');
+            link.href = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${resultFileBase64}`;
+            link.download = resultFilename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
     });
 });
