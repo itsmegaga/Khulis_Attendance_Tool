@@ -59,6 +59,21 @@ xlutils.filter.XLWTWriter.sheet = patched_writer_sheet
 
 app = Flask(__name__, static_folder='../', static_url_path='')
 
+def get_asset_path(filename):
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "assets", filename),
+        os.path.join(base_dir, "..", "api", "assets", filename),
+        os.path.join(getattr(app, 'root_path', ''), "assets", filename),
+        os.path.join(getattr(app, 'root_path', ''), "api", "assets", filename),
+        os.path.join(os.getcwd(), "api", "assets", filename),
+        os.path.join(os.getcwd(), "assets", filename)
+    ]
+    for p in candidates:
+        if os.path.exists(p):
+            return p
+    return candidates[0]
+
 def get_wrap_style(style):
     new_style = copy.deepcopy(style)
     new_style.alignment.wrap = 1
@@ -1706,9 +1721,9 @@ def export_merged_records():
 
 def generate_individual_re_punch(missing_punch_results, logs, emp_order_list=None, y_base=None, m_base=None):
     logs.append("📄 开始使用个人模板生成个人补卡表。")
-    template_path = os.path.join(app.root_path, "assets", "(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+    template_path = get_asset_path("(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
     if not os.path.exists(template_path):
-        template_path = os.path.join(app.root_path, "api", "assets", "(Individual)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+        template_path = get_asset_path("template_re_punch_individual.xlsx")
     
     if not os.path.exists(template_path):
         return None, f"个人补卡表模板文件未找到: {template_path}"
@@ -2441,13 +2456,9 @@ def generate_re_punch_correction():
                 "log": logs
             })
             
-        template_path = os.path.join(app.root_path, "assets", "(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
+        template_path = get_asset_path("(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
         if not os.path.exists(template_path):
-            template_path = os.path.join(app.root_path, "assets", "template_re_punch_correction.xlsx")
-        if not os.path.exists(template_path):
-            template_path = os.path.join(app.root_path, "api", "assets", "(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
-        if not os.path.exists(template_path):
-            template_path = os.path.join(app.root_path, "api", "assets", "template_re_punch_correction.xlsx")
+            template_path = get_asset_path("template_re_punch_correction.xlsx")
             
         if not os.path.exists(template_path):
             return jsonify({"success": False, "error": f"补卡表模板文件未找到: {template_path}", "log": logs}), 500
