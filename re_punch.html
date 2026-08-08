@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>补卡申请自动生成 - 考勤核查及优化系统</title>
+    <title class="lang-text" data-zh="补卡申请自动生成 - 考勤核查及优化系统" data-en="Missed Punch Generator - Attendance Verification System">补卡申请自动生成 - 考勤核查及优化系统</title>
     <meta name="description" content="智能对比实际工作时间与实际刷卡记录，自动反推漏打卡时间点，自适应增删行并无缝复刻表格边框格式，生成标准部门补卡申请表。">
     <link rel="stylesheet" href="style.css">
     <script src="re_punch.js" defer></script>
@@ -15,46 +15,60 @@
 <body>
     <div class="background-glow"></div>
     <div class="app-container" style="max-width: 1200px; margin: 0 auto; padding: 20px 40px 40px 40px;">
-        <!-- 头部 LOGO -->
+        <!-- 头部 LOGO 与导航栏 -->
         <header class="app-header" style="margin-bottom: 25px;">
             <div class="header-main">
                 <div class="logo-area" style="margin-bottom: 0;">
                     <span class="logo-icon">📄</span>
-                    <h1>电子考勤核查工具</h1>
+                    <h1 class="lang-text" data-zh="考勤核查及优化系统" data-en="Attendance Verification System">考勤核查及优化系统</h1>
+                </div>
+                <nav class="app-nav">
+                    <a href="index.html" class="nav-link lang-text" data-zh="✏️ 考勤核查生成" data-en="✏️ Attendance Generate">✏️ 考勤核查生成</a>
+                    <a href="merge.html" class="nav-link lang-text" data-zh="🗂️ 多表合并汇总" data-en="🗂️ Multi-table Merge">🗂️ 多表合并汇总</a>
+                    <a href="verify.html" class="nav-link lang-text" data-zh="🔍 部门名单核对" data-en="🔍 Dept List Check">🔍 部门名单核对</a>
+                    <a href="verify_hours.html" class="nav-link lang-text" data-zh="📋 考勤工时核实" data-en="📋 Working Hours Verify">📋 考勤工时核实</a>
+                    <a href="calc_hours.html" class="nav-link lang-text" data-zh="⌛ 刷卡计算工时" data-en="⌛ Punch Hours Calc">⌛ 刷卡计算工时</a>
+                    <a href="re_punch.html" class="nav-link active lang-text" data-zh="📄 补卡申请生成" data-en="📄 Missed Punch Form">📄 补卡申请生成</a>
+                </nav>
+                <!-- 语言切换 Switcher -->
+                <div class="lang-switch-container">
+                    <button id="langZhBtn" class="lang-switch-btn active">中</button>
+                    <button id="langEnBtn" class="lang-switch-btn">EN</button>
                 </div>
             </div>
+            <p class="subtitle lang-text" data-zh="智能对比实际工作时间与实际刷卡记录，自动反推漏打卡时间点，生成标准部门/个人补卡申请表" data-en="Correlate actual working hours with punch records to auto-generate missed punch correction forms">智能对比实际工作时间与实际刷卡记录，自动反推漏打卡时间点，生成标准部门/个人补卡申请表</p>
         </header>
 
         <!-- 主体区域 -->
         <main class="app-main">
             <!-- 左侧：说明与规则看板 -->
             <section class="rules-card glass">
-                <h2>💡 自动补卡机制说明</h2>
-                <p class="rules-intro" style="margin-bottom: 20px; font-size: 13px;">关联“实际工时”与“实际打卡记录”，智能反推漏打卡点并进行排版：</p>
+                <h2 class="lang-text" data-zh="💡 自动补卡机制说明" data-en="💡 Missed Punch Correction Mechanism">💡 自动补卡机制说明</h2>
+                <p class="rules-intro lang-text" data-zh="关联“实际工时”与“实际打卡记录”，智能反推漏打卡点并进行排版：" data-en="Correlate actual hours with punch records to trace missed points and format layouts:" style="margin-bottom: 20px; font-size: 13px;">关联“实际工时”与“实际打卡记录”，智能反推漏打卡点并进行排版：</p>
                 
                 <div style="display: flex; flex-direction: column; gap: 20px; margin-bottom: 25px;">
                     <!-- 理想考勤反推 -->
                     <div style="display: flex; align-items: center !important; gap: 15px;">
                         <span style="font-size: 13px; font-weight: bold; background: rgba(217, 119, 54, 0.15); border-radius: 50%; color: var(--primary); display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; align-self: center !important;">1</span>
-                        <p style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">根据当天实际工时，自动反推早班、中休、下午班及加班的理想打卡时间点。</p>
+                        <p class="lang-text" data-zh="根据当天实际工时，自动反推早班、中休、下午班及加班的理想打卡时间点。" data-en="Automatically trace ideal punch times for morning shift, lunch break, afternoon shift, and overtime based on actual hours." style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">根据当天实际工时，自动反推早班、中休、下午班及加班的理想打卡时间点。</p>
                     </div>
                     
                     <!-- 智能判定漏卡 -->
                     <div style="display: flex; align-items: center !important; gap: 15px;">
                         <span style="font-size: 13px; font-weight: bold; background: rgba(217, 119, 54, 0.15); border-radius: 50%; color: var(--primary); display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; align-self: center !important;">2</span>
-                        <p style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">将理想卡点与实际刷卡比对，下班卡允许 10 分钟内早退容差，上班卡必须准点，超限则判定为漏打卡并自动补录。</p>
+                        <p class="lang-text" data-zh="将理想卡点与实际刷卡比对，下班卡允许 10 分钟内早退容差，上班卡必须准点，超限则判定为漏打卡并自动补录。" data-en="Compare ideal points with raw punches. 10-min early-out tolerance allowed for off-duty punches; on-duty punches must be on time." style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">将理想卡点与实际刷卡比对，下班卡允许 10 分钟内早退容差，上班卡必须准点，超限则判定为漏打卡并自动补录。</p>
                     </div>
                     
                     <!-- 双模板自适应生成 -->
                     <div style="display: flex; align-items: center !important; gap: 15px;">
                         <span style="font-size: 13px; font-weight: bold; background: rgba(217, 119, 54, 0.15); border-radius: 50%; color: var(--primary); display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; align-self: center !important;">3</span>
-                        <p style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">支持按需导出“个人补卡申请表 (一表多 Sheet，12号字)”及“部门补卡表 (单表智能汇总)”。</p>
+                        <p class="lang-text" data-zh="支持按需导出“个人补卡申请表 (一表多 Sheet，12号字)”及“部门补卡表 (单表智能汇总)”。" data-en="Export 'Individual Forms (Multi-sheets, 12pt Font)' or 'Department Form (Consolidated Sheet)' on demand." style="margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.4; align-self: center !important;">支持按需导出“个人补卡申请表 (一表多 Sheet，12号字)”及“部门补卡表 (单表智能汇总)”。</p>
                     </div>
                 </div>
 
                 <div class="warning-banner" style="margin-top: 15px; padding: 12px 15px; border-radius: 8px; background: rgba(217, 119, 54, 0.08); border-left: 3px solid var(--primary);">
                     <span class="warning-icon" style="font-size: 16px;">🔔</span>
-                    <div class="warning-text" style="font-size: 11px; line-height: 1.6;">
+                    <div class="warning-text lang-text" data-zh="<strong>考勤比对及判定规范：</strong><br>• 上班卡判定：05:00–06:00（上午上班）；13:30–15:00（下午上班）。<br>• 下班卡判定：12:00–13:30（上午下班）；19:00（正常下班）；19:00后（加班）。<br>• 上传要求：上传文件必须包含“Actual Working Hours”（或“实际工作工时”）和“部门刷卡记录汇总表”两个工作表。" data-en="<strong>Attendance Rules & Boundaries:</strong><br>• On-duty punches: 05:00–06:00 (Morning Shift); 13:30–15:00 (Afternoon Shift).<br>• Off-duty punches: 12:00–13:30 (Lunch Break); 19:00 (Regular Off); After 19:00 (Overtime).<br>• Upload requirement: The file must contain 'Actual Working Hours' and '部门刷卡记录汇总表' sheets." style="font-size: 11px; line-height: 1.6;">
                         <strong>考勤比对及判定规范：</strong>
                         <br>• 上班卡判定：05:00–06:00（上午上班）；13:30–15:00（下午上班）。
                         <br>• 下班卡判定：12:00–13:30（上午下班）；19:00（正常下班）；19:00后（加班）。
@@ -69,24 +83,24 @@
                 <div class="step-box active" id="step1">
                     <div class="step-header">
                         <span class="step-num">1</span>
-                        <h3>上传考勤大表文件</h3>
+                        <h3 class="lang-text" data-zh="上传考勤大表文件" data-en="Upload Attendance Master File">上传考勤大表文件</h3>
                     </div>
                     <div class="step-body" style="display: flex; flex-direction: column; gap: 15px;">
                         <!-- 上传考勤记录大表 -->
                         <div class="upload-drag-area" id="dropZoneFile" style="padding: 30px 20px;">
                             <span class="upload-icon" style="font-size: 32px; margin-bottom: 8px;">🗂️</span>
-                            <p class="drag-text" style="font-size: 14px;">上传 <strong>考勤汇总大表 (.xls / .xlsx)</strong></p>
-                            <p class="drag-text-sub" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">如：Team Attendance Summary - Leveling.xls (内部需含“Actual Working Hours”和“部门刷卡记录汇总表”等 Sheet)</p>
+                            <p class="drag-text lang-text" data-zh="上传 <strong>考勤汇总大表 (.xls / .xlsx)</strong>" data-en="Upload <strong>Attendance Summary Master (.xls / .xlsx)</strong>" style="font-size: 14px;">上传 <strong>考勤汇总大表 (.xls / .xlsx)</strong></p>
+                            <p class="drag-text-sub lang-text" data-zh="如：Team Attendance Summary - Leveling.xls (内部需含“Actual Working Hours”和“部门刷卡记录汇总表”等 Sheet)" data-en="e.g. Team Attendance Summary - Leveling.xls (must contain 'Actual Working Hours' and '部门刷卡记录汇总表' sheets)" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">如：Team Attendance Summary - Leveling.xls (内部需含“Actual Working Hours”和“部门刷卡记录汇总表”等 Sheet)</p>
                             <span class="file-name-preview" id="fileNamePreview" style="font-size: 12px; margin-top: 10px; color: var(--accent-light); font-weight: 500;"></span>
                             <input type="file" id="fileInput" accept=".xlsx,.xls" style="display: none;">
                         </div>
                         <!-- 考勤数据月份确认 -->
                         <div style="display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; background: var(--bg-hover); padding: 12px 15px; border-radius: 8px; border: 1px dashed var(--border-color); margin-top: 5px;">
                             <div style="display: flex; gap: 10px; align-items: center;">
-                                <label for="dateSelect" style="font-size: 13px; font-weight: 500; color: var(--text-color);">📅 请确认考勤计薪账期：</label>
+                                <label for="dateSelect" class="lang-text" data-zh="📅 请确认考勤计薪账期：" data-en="📅 Please confirm the payroll cycle month:" style="font-size: 13px; font-weight: 500; color: var(--text-color);">📅 请确认考勤计薪账期：</label>
                                 <input type="month" id="dateSelect" style="padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 13px; font-weight: bold; font-family: inherit; cursor: pointer;">
                             </div>
-                            <span style="font-size: 11px; color: var(--text-muted); text-align: center;">ℹ️ <strong>温馨提示：</strong> 此处月份指代的是您的<strong>计薪周期</strong>。例如选 <strong>2026年07月</strong>，系统将自动锁定比对周期为 <strong>2026/06/16 至 2026/07/15</strong>（上月16日-本月15日）。</span>
+                            <span class="lang-text" data-zh="ℹ️ <strong>温馨提示：</strong> 此处月份指代的是您的<strong>计薪周期</strong>。例如选 <strong>2026年07月</strong>，系统将自动锁定比对周期为 <strong>2026/06/16 至 2026/07/15</strong>（上月16日-本月15日）。" data-en="ℹ️ <strong>Payroll Cycle Note:</strong> The month represents your billing cycle. Selecting <strong>2026-07</strong> locks the comparison range from <strong>2026/06/16 to 2026/07/15</strong> (16th of last month to 15th of this month)." style="font-size: 11px; color: var(--text-muted); text-align: center;">ℹ️ <strong>温馨提示：</strong> 此处月份指代的是您的<strong>计薪周期</strong>。例如选 <strong>2026年07月</strong>，系统将自动锁定比对周期为 <strong>2026/06/16 至 2026/07/15</strong>（上月16日-本月15日）。</span>
                         </div>
                     </div>
                 </div>
@@ -95,11 +109,11 @@
                 <div class="step-box active" id="step2">
                     <div class="step-header">
                         <span class="step-num">2</span>
-                        <h3>开始智能推测并生成补卡表</h3>
+                        <h3 class="lang-text" data-zh="开始智能推测并生成补卡表" data-en="Start Smart Trace & Generate Forms">开始智能推测并生成补卡表</h3>
                     </div>
                     <div class="step-body">
                         <!-- 按钮区域 -->
-                        <button class="btn btn-primary" id="generateBtn" disabled>
+                        <button class="btn btn-primary lang-text" id="generateBtn" data-zh="<span class='btn-icon'>⚙️</span> 开始比对并自动生成" data-en="<span class='btn-icon'>⚙️</span> Start Comparison & Auto-Generate" disabled>
                             <span class="btn-icon">⚙️</span> 开始比对并自动生成
                         </button>
 
@@ -108,14 +122,14 @@
                             <div class="progress-bar-wrapper">
                                 <div class="progress-bar-fill" id="progressBarFill"></div>
                             </div>
-                            <span class="progress-status" id="progressStatus">正在等待处理...</span>
+                            <span class="progress-status lang-text" id="progressStatus" data-zh="正在等待处理..." data-en="Waiting to process...">正在等待处理...</span>
                         </div>
 
                         <!-- 运行日志输出 -->
                         <div class="console-box" id="consoleBox" style="display: none;">
                             <div class="console-header">
-                                <span>💻 补卡推测处理日志</span>
-                                <button class="console-clear-btn" id="consoleToggle">折叠</button>
+                                <span class="lang-text" data-zh="💻 补卡推测处理日志" data-en="💻 Processing Log Console">💻 补卡推测处理日志</span>
+                                <button class="console-clear-btn lang-text" id="consoleToggle" data-zh="折叠" data-en="Collapse">折叠</button>
                             </div>
                             <div class="console-content" id="consoleContent"></div>
                         </div>
@@ -125,20 +139,22 @@
                             <div class="success-banner">
                                 <span class="success-icon">🎉</span>
                                 <div class="success-info">
-                                    <h4 id="successTitle">补卡申请表自动生成完成！</h4>
-                                    <p id="successDesc">已动态自适应格式排版，并填充生成标准的部门补卡申请表。</p>
+                                    <h4 id="successTitle" class="lang-text" data-zh="补卡申请表自动生成完成！" data-en="Missed Punch Form Successfully Generated!">补卡申请表自动生成完成！</h4>
+                                    <p id="successDesc" class="lang-text" data-zh="已动态自适应格式排版，并填充生成标准的部门补卡申请表。" data-en="Dynamically formatted and consolidated into standard missed punch application forms.">已动态自适应格式排版，并填充生成标准的部门补卡申请表。</p>
                                 </div>
                             </div>
-                            <button class="btn btn-success" id="downloadResultBtn">
+                            <button class="btn btn-success lang-text" id="downloadResultBtn" data-zh="<span class='btn-icon'>💾</span> 立即下载补卡申请表 (.xlsx)" data-en="<span class='btn-icon'>💾</span> Download Missed Punch Form (.xlsx)">
                                 <span class="btn-icon">💾</span> 立即下载补卡申请表 (.xlsx)
                             </button>
                             
                             <!-- 异常未匹配提示 banner -->
                             <div class="warning-banner" id="unmatchedBanner" style="display: none; margin-top: 15px; padding: 12px 15px; border-radius: 8px; background: rgba(220, 53, 69, 0.06); border-left: 3px solid #dc3545; text-align: left;">
                                 <span class="warning-icon" style="font-size: 16px;">⚠️</span>
-                                <div class="warning-text" style="font-size: 11px; line-height: 1.6; color: #dc3545;">
+                                <div class="warning-text lang-text" id="unmatchedText" data-zh="<strong>注意：以下出勤员工在【部门刷卡记录汇总表】中未找到刷卡档案，已自动拦截补卡（本次下载中不包含此人）：</strong>" data-en="<strong>Attention: The following active employees have no punch profiles in the '部门刷卡记录汇总表' and are excluded from this download:</strong>">
                                     <strong>注意：以下出勤员工在【部门刷卡记录汇总表】中未找到刷卡档案，已自动拦截补卡（本次下载中不包含此人）：</strong>
-                                    <br><span id="unmatchedNames" style="font-weight: 700; color: #b01a1a; font-size: 13px; display: inline-block; margin: 4px 0;"></span>
+                                </div>
+                                <span id="unmatchedNames" style="font-weight: 700; color: #b01a1a; font-size: 13px; display: inline-block; margin: 4px 0;"></span>
+                                <div class="warning-text lang-text" id="unmatchedTip" data-zh="<br><span style='color: #495057; display: inline-block; margin-top: 2px;'>提示：请核对这几名员工在大表中的工号（Deli ID）是否填写一致，或是否在刷卡汇总表中有建档。</span>" data-en="<br><span style='color: #495057; display: inline-block; margin-top: 2px;'>Tip: Please verify if their Deli IDs match in both sheets or if they have records in the summary sheet.</span>">
                                     <br><span style="color: #495057; display: inline-block; margin-top: 2px;">提示：请核对这几名员工在大表中的工号（Deli ID）是否填写一致，或是否在刷卡汇总表中有建档。</span>
                                 </div>
                             </div>
@@ -147,43 +163,33 @@
                         <!-- 错误看板 -->
                         <div class="error-banner" id="errorBanner" style="display: none;">
                             <span class="error-icon">❌</span>
-                            <span class="error-msg" id="errorMsg">比对生成失败，请检查上传的文件内容。</span>
+                            <span class="error-msg lang-text" id="errorMsg" data-zh="比对生成失败，请检查上传的文件内容。" data-en="Comparison failed. Please verify the uploaded file contents.">比对生成失败，请检查上传的文件内容。</span>
                         </div>
                     </div>
                 </div>
             </section>
         </main>
 
-        <footer class="app-footer">
-            <p></p>
+        <footer class="app-footer" style="padding-top: 15px; padding-bottom: 25px;">
+            <p style="font-size: 11px; color: var(--text-muted); opacity: 0.35; font-family: monospace; letter-spacing: 0.5px; user-select: none; margin: 0;">edit by gaga</p>
         </footer>
     </div>
 
     <!-- 模板选择 Modal -->
-    <div id="templateModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); justify-content: center; align-items: center; z-index: 10000; transition: all 0.3s ease;">
-        <div class="glass" style="background: rgba(30, 30, 32, 0.9); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 35px; width: 450px; text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.3); animation: modalFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);">
-            <h3 style="margin-top: 0; margin-bottom: 12px; font-size: 20px; color: #fff; font-weight: 600;">📋 选择补卡申请表模板</h3>
-            <p style="color: rgba(255, 255, 255, 0.6); font-size: 13px; line-height: 1.6; margin-bottom: 30px;">比对分析完成。请选择您需要自动填写并生成的表单模板类型：</p>
+    <div id="templateModal">
+        <div class="modal-content-glass">
+            <h3 class="lang-text" data-zh="📋 选择补卡申请表模板" data-en="📋 Select Missed Punch Form Template" style="margin-top: 0; margin-bottom: 12px; font-size: 20px; color: #fff; font-weight: 600;">📋 选择补卡申请表模板</h3>
+            <p class="lang-text" data-zh="比对分析完成。请选择您需要自动填写并生成的表单模板类型：" data-en="Comparison complete. Please choose the output format template you want to generate:" style="color: rgba(255, 255, 255, 0.7); font-size: 13px; line-height: 1.6; margin-bottom: 30px;">比对分析完成。请选择您需要自动填写并生成的表单模板类型：</p>
             <div style="display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px;">
-                <button class="btn btn-primary" id="selectIndividualBtn" style="width: 100%; padding: 12px; font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px;">
+                <button class="btn btn-primary lang-text" id="selectIndividualBtn" data-zh="📄 个人补卡申请表 (一表多 Sheet 页)" data-en="📄 Individual Missed Punch Form (Multi-sheets)" style="width: 100%; padding: 12px; font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px;">
                     📄 个人补卡申请表 (一表多 Sheet 页)
                 </button>
-                <button class="btn btn-secondary" id="selectTeamBtn" style="width: 100%; padding: 12px; font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #fff;">
+                <button class="btn btn-secondary lang-text" id="selectTeamBtn" data-zh="👥 部门补卡申请表 (单表汇总)" data-en="👥 Department Missed Punch Form (Consolidated Sheet)" style="width: 100%; padding: 12px; font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #fff;">
                     👥 部门补卡申请表 (单表汇总)
                 </button>
             </div>
-            <button id="closeModalBtn" style="background: transparent; border: none; color: rgba(255, 255, 255, 0.4); cursor: pointer; font-size: 12px; text-decoration: underline; transition: color 0.2s;">取消</button>
+            <button id="closeModalBtn" class="lang-text" data-zh="取消" data-en="Cancel" style="background: transparent; border: none; color: rgba(255, 255, 255, 0.4); cursor: pointer; font-size: 12px; text-decoration: underline; transition: color 0.2s;">取消</button>
         </div>
     </div>
-    
-    <style>
-        @keyframes modalFadeIn {
-            from { opacity: 0; transform: scale(0.95) translateY(10px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
-        }
-        #closeModalBtn:hover {
-            color: #fff !important;
-        }
-    </style>
 </body>
 </html>

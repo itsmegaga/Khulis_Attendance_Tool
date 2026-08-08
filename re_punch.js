@@ -1,4 +1,63 @@
 document.addEventListener('DOMContentLoaded', () => {
+    // 语言控制逻辑
+    let currentLang = localStorage.getItem('lang') || 'zh';
+    const langZhBtn = document.getElementById('langZhBtn');
+    const langEnBtn = document.getElementById('langEnBtn');
+
+    if (langZhBtn && langEnBtn) {
+        langZhBtn.addEventListener('click', () => setLanguage('zh'));
+        langEnBtn.addEventListener('click', () => setLanguage('en'));
+        setLanguage(currentLang);
+    }
+
+    function setLanguage(lang) {
+        currentLang = lang;
+        localStorage.setItem('lang', lang);
+        
+        if (lang === 'zh') {
+            langZhBtn.classList.add('active');
+            langEnBtn.classList.remove('active');
+        } else {
+            langEnBtn.classList.add('active');
+            langZhBtn.classList.remove('active');
+        }
+        
+        document.querySelectorAll('.lang-text').forEach(el => {
+            const zhText = el.getAttribute('data-zh');
+            const enText = el.getAttribute('data-en');
+            const text = lang === 'zh' ? zhText : enText;
+            if (text) {
+                el.innerHTML = text;
+            }
+        });
+        
+        const titleEl = document.querySelector('title.lang-text');
+        if (titleEl) {
+            const titleText = lang === 'zh' ? titleEl.getAttribute('data-zh') : titleEl.getAttribute('data-en');
+            if (titleText) {
+                document.title = titleText;
+            }
+        }
+        
+        // 动态更新前端非 lang-text 按钮在不同语言下的占位
+        updateDynamicTexts();
+    }
+
+    function updateDynamicTexts() {
+        const generateBtn = document.getElementById('generateBtn');
+        const downloadResultBtn = document.getElementById('downloadResultBtn');
+        if (generateBtn) {
+            const zhVal = generateBtn.getAttribute('data-zh');
+            const enVal = generateBtn.getAttribute('data-en');
+            generateBtn.innerHTML = currentLang === 'zh' ? zhVal : enVal;
+        }
+        if (downloadResultBtn) {
+            const zhVal = downloadResultBtn.getAttribute('data-zh');
+            const enVal = downloadResultBtn.getAttribute('data-en');
+            downloadResultBtn.innerHTML = currentLang === 'zh' ? zhVal : enVal;
+        }
+    }
+
     // 元素获取
     const dropZoneFile = document.getElementById('dropZoneFile');
     const fileInput = document.getElementById('fileInput');
@@ -8,8 +67,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressContainer = document.getElementById('progressContainer');
     const progressBarFill = document.getElementById('progressBarFill');
     const progressStatus = document.getElementById('progressStatus');
-
-
 
     const consoleBox = document.getElementById('consoleBox');
     const consoleContent = document.getElementById('consoleContent');
@@ -31,7 +88,6 @@ document.addEventListener('DOMContentLoaded', () => {
         dateSelect.value = `${yyyy}-${mm}`;
     }
 
-
     let resultFileBase64 = null;
     let resultFilename = 'Attendance_Correction_Application_Form.xlsx';
 
@@ -47,15 +103,14 @@ document.addEventListener('DOMContentLoaded', () => {
     function handleFile(file) {
         const ext = file.name.split('.').pop().toLowerCase();
         if (ext !== 'xlsx' && ext !== 'xls') {
-            alert('考勤大表必须是 .xlsx 或 .xls 格式！');
+            const msg = currentLang === 'zh' ? '考勤大表必须是 .xlsx 或 .xls 格式！' : 'Attendance master file must be in .xlsx or .xls format!';
+            alert(msg);
             return;
         }
         selectedFile = file;
         fileNamePreview.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
         generateBtn.disabled = false;
     }
-
-
 
     function setupDragDrop(zone, fileHandler) {
         zone.addEventListener('dragover', (e) => {
@@ -78,10 +133,10 @@ document.addEventListener('DOMContentLoaded', () => {
     consoleToggle.addEventListener('click', () => {
         if (consoleContent.style.display === 'none') {
             consoleContent.style.display = 'block';
-            consoleToggle.textContent = '折叠';
+            consoleToggle.textContent = currentLang === 'zh' ? '折叠' : 'Collapse';
         } else {
             consoleContent.style.display = 'none';
-            consoleToggle.textContent = '展开';
+            consoleToggle.textContent = currentLang === 'zh' ? '展开' : 'Expand';
         }
     });
 
@@ -138,25 +193,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             progressBarFill.style.width = '30%';
-            progressStatus.textContent = '正在读取大表文件...';
-            appendLog('🚀 准备开始核对。正在封装考勤记录大表数据...');
+            progressStatus.textContent = currentLang === 'zh' ? '正在读取大表文件...' : 'Reading master file...';
+            appendLog(currentLang === 'zh' ? '🚀 准备开始核对。正在封装考勤记录大表数据...' : '🚀 Preparing to verify. Packaging attendance master file data...');
 
             const formData = new FormData();
             formData.append('file', selectedFile);
-            formData.append('template_type', templateType); // 传入选择的模板类型
+            formData.append('template_type', templateType);
 
             if (dateSelect && dateSelect.value) {
                 const parts = dateSelect.value.split('-');
                 if (parts.length === 2) {
                     formData.append('year', parts[0]);
                     formData.append('month', parts[1]);
-                    appendLog(`📅 考勤核查基准年份确认为: ${parts[0]} 年，月份确认为: ${parts[1]} 月`);
+                    appendLog(currentLang === 'zh' ? `📅 考勤核查基准年份确认为: ${parts[0]} 年，月份确认为: ${parts[1]} 月` : `📅 Payroll baseline confirmed: Year ${parts[0]}, Month ${parts[1]}`);
                 }
             }
 
             progressBarFill.style.width = '60%';
-            progressStatus.textContent = '正在提交至后端单文件比对引擎...';
-            appendLog('📤 正在将文件提交给后端处理中心，自动定位内部双 Sheet 并进行匹配比对...');
+            progressStatus.textContent = currentLang === 'zh' ? '正在提交至后端单文件比对引擎...' : 'Submitting to backend engine...';
+            appendLog(currentLang === 'zh' ? '📤 正在将文件提交给后端处理中心，自动定位内部双 Sheet 并进行匹配比对...' : '📤 Submitting file to backend server for automated dual-sheet cross-matching...');
 
             const response = await fetch('/api/generate_re_punch', {
                 method: 'POST',
@@ -164,85 +219,66 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             progressBarFill.style.width = '80%';
-            progressStatus.textContent = '正在生成补卡申请表并克隆表格线样式...';
+            progressStatus.textContent = currentLang === 'zh' ? '正在生成补卡申请表并克隆表格线样式...' : 'Generating missed punch forms and copying formats...';
 
             const data = await response.json();
             if (!response.ok || !data.success) {
-                throw new Error(data.error || '补卡申请表自动生成失败！');
+                const failMsg = currentLang === 'zh' ? '补卡申请表自动生成失败！' : 'Missed punch form generation failed!';
+                throw new Error(data.error || failMsg);
             }
 
-            // 输出日志
             if (data.log) {
                 data.log.forEach(l => appendLog(l));
             }
 
-            // 获取并处理异常未建档名单
             const unmatchedBanner = document.getElementById('unmatchedBanner');
             const unmatchedNames = document.getElementById('unmatchedNames');
             if (data.unmatched && data.unmatched.length > 0) {
-                const namesStr = data.unmatched.map(emp => `${emp.name} (ID: ${emp.deli_id})`).join('、');
+                const namesStr = data.unmatched.map(emp => `${emp.name} (ID: ${emp.deli_id})`).join(currentLang === 'zh' ? '、' : ', ');
                 unmatchedNames.textContent = namesStr;
                 unmatchedBanner.style.display = 'block';
+                appendLog(currentLang === 'zh' ? `⚠️ 发现 ${data.unmatched.length} 名出勤员工在刷卡汇总表中无打卡档案，已自动拦截补卡生成：${namesStr}` : `⚠️ Detected ${data.unmatched.length} active employees without punch profiles in the summary sheet, skipped: ${namesStr}`);
             } else {
                 unmatchedBanner.style.display = 'none';
             }
 
-            resultFileBase64 = data.file_data;
-            resultFilename = data.filename || 'Khulis_Project_Attendance_Correction_Application_Form.xlsx';
-
             progressBarFill.style.width = '100%';
-            progressStatus.textContent = '自动生成完成！';
-            
-            const successTitle = document.getElementById('successTitle');
-            const successDesc = document.getElementById('successDesc');
-            
-            if (resultFileBase64) {
-                downloadResultBtn.style.display = 'block';
-                successTitle.textContent = '补卡申请表自动生成完成！';
-                successDesc.textContent = '已动态自适应格式排版，并填充生成标准的补卡申请表。';
-                appendLog('🎉 补卡申请表自适应生成完毕，已准备就绪。');
+            progressStatus.textContent = currentLang === 'zh' ? '🎉 补卡申请表导出就绪！' : '🎉 Missed punch form ready for download!';
+            appendLog(currentLang === 'zh' ? '✨ 智能反推与 Excel 排版完成，文件已生成！' : '✨ Smart tracing and Excel formatting complete. File generated!');
+
+            resultFileBase64 = data.file_base64;
+            if (data.filename) {
+                resultFilename = data.filename;
             } else {
-                downloadResultBtn.style.display = 'none';
-                successTitle.textContent = '比对分析核查完成！';
-                successDesc.textContent = data.error || '所有可匹配员工的刷卡记录均完整，无需生成补卡表。';
-                appendLog('ℹ️ 核查完成。可匹配员工均已正常打卡，无漏卡记录。');
+                resultFilename = templateType === 'individual' 
+                    ? 'Khulis_Project_Individual_Attendance_Re_Punch_Forms.xlsx'
+                    : 'Khulis_Project_Attendance_Re_Punch_Correction_Form.xlsx';
             }
 
             resultArea.style.display = 'block';
+            setTimeout(() => {
+                progressContainer.style.display = 'none';
+            }, 800);
 
         } catch (err) {
-            progressBarFill.style.width = '0%';
-            progressStatus.textContent = '处理出错';
+            console.error(err);
+            progressContainer.style.display = 'none';
             errorBanner.style.display = 'flex';
-            errorMsg.textContent = err.message;
-            appendLog(`❌ 错误：${err.message}`);
+            errorMsg.textContent = err.message || (currentLang === 'zh' ? '生成补卡申请表时发生异常，请检查文件格式。' : 'An error occurred during missed punch generation. Please check file format.');
+            appendLog(currentLang === 'zh' ? `❌ 错误：${err.message}` : `❌ Error: ${err.message}`);
         } finally {
             generateBtn.disabled = false;
         }
     }
 
-
-
-    // 6. 点击下载补卡表
+    // 5. 点击下载
     downloadResultBtn.addEventListener('click', () => {
         if (!resultFileBase64) return;
-
-        appendLog('💾 正在为您触发浏览器下载补卡申请表...');
-        const byteCharacters = atob(resultFileBase64);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        const blob = new Blob([byteArray], { type: mimeType });
-
         const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
+        link.href = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${resultFileBase64}`;
         link.download = resultFilename;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        appendLog('✅ 下载已成功启动！');
     });
 });
