@@ -2993,63 +2993,51 @@ def generate_re_punch_correction():
                     break
             if sheet_summary is not None:
                 logs.append(f"✅ 定位刷卡记录 Sheet:【{sheet_summary.title}】")
-                r_idx = 0
-                max_r = sheet_summary.max_row
-                while r_idx < max_r:
-                    row_vals = [cell.value for cell in sheet_summary[r_idx + 1]]
-                    is_emp_head = False
-                    emp_id = None
-                    for c_idx, val in enumerate(row_vals):
-                        if val is not None and '工号：' in str(val):
-                            is_emp_head = True
-                            if c_idx + 1 < len(row_vals) and row_vals[c_idx + 1] is not None:
-                                try:
-                                    emp_id = int(float(str(row_vals[c_idx + 1]).strip()))
-                                except:
-                                    pass
-                    if is_emp_head and emp_id is not None:
-                        if r_idx + 1 < max_r:
-                            date_row = [cell.value for cell in sheet_summary[r_idx + 2]]
-                            
-                            # 动态向下收集所有打卡时间行，直到遇到下一个包含 "工号：" 的行或到达表尾
-                            time_rows = []
-                            scan_r = r_idx + 2
-                            while scan_r < max_r:
-                                scan_row_vals = [cell.value for cell in sheet_summary[scan_r + 1]]
-                                is_next_head = False
-                                for v in scan_row_vals:
-                                    if v is not None and '工号：' in str(v):
-                                        is_next_head = True
-                                        break
-                                if is_next_head:
-                                    break
-                                time_rows.append(scan_row_vals)
-                                scan_r += 1
-                                
-                            emp_punches = {}
-                            for c_i in range(1, len(date_row)):
-                                d_val = date_row[c_i]
-                                if d_val is None:
-                                    continue
-                                try:
-                                    date_val = int(float(str(d_val).strip()))
-                                except:
-                                    continue
-                                    
-                                raw_times = []
-                                for t_row in time_rows:
-                                    if c_i < len(t_row) and t_row[c_i] is not None:
-                                        val_t = str(t_row[c_i]).strip()
-                                        if val_t:
-                                            raw_times.extend(val_t.split('\n'))
-                                times = [t.strip() for t in raw_times if t.strip() and ':' in t]
-                                emp_punches[date_val] = times
-                            punch_records[emp_id] = emp_punches
-                            r_idx = scan_r
+                # 单次线性 O(N) 遍历 Sheet 2 (毫秒级执行)
+                def parse_xlsx_emp_block(e_id, d_row, t_rows):
+                    emp_p = {}
+                    for c_i in range(1, len(d_row)):
+                        d_val = d_row[c_i]
+                        if d_val is None: continue
+                        try: date_val = int(float(str(d_val).strip()))
+                        except: continue
+                        raw_times = []
+                        for t_row in t_rows:
+                            if c_i < len(t_row) and t_row[c_i] is not None:
+                                val_t = str(t_row[c_i]).strip()
+                                if val_t: raw_times.extend(val_t.split(chr(10)))
+                        times = [t.strip() for t in raw_times if t.strip() and ":" in t]
+                        emp_p[date_val] = times
+                    punch_records[e_id] = emp_p
+
+                cur_e_id = None
+                cur_d_row = None
+                cur_t_rows = []
+
+                for r_i in range(sheet_summary.max_row):
+                    r_vals = [cell.value for cell in sheet_summary[r_i + 1]]
+                    is_head = False
+                    found_id = None
+                    for c_idx, val in enumerate(r_vals):
+                        if val is not None and "工号：" in str(val):
+                            is_head = True
+                            if c_idx + 1 < len(r_vals) and r_vals[c_idx + 1] is not None:
+                                try: found_id = int(float(str(r_vals[c_idx + 1]).strip()))
+                                except: pass
+                            break
+                    if is_head and found_id is not None:
+                        if cur_e_id is not None and cur_d_row is not None:
+                            parse_xlsx_emp_block(cur_e_id, cur_d_row, cur_t_rows)
+                        cur_e_id = found_id
+                        cur_d_row = None
+                        cur_t_rows = []
+                    elif cur_e_id is not None:
+                        if cur_d_row is None:
+                            cur_d_row = r_vals
                         else:
-                            r_idx += 1
-                    else:
-                        r_idx += 1
+                            cur_t_rows.append(r_vals)
+                if cur_e_id is not None and cur_d_row is not None:
+                    parse_xlsx_emp_block(cur_e_id, cur_d_row, cur_t_rows)
             else:
                 logs.append("⚠️ 大表文件中未找到包含'刷卡记录'的 Sheet。")
                 
@@ -3172,60 +3160,56 @@ def generate_re_punch_correction():
                 
             logs.append(f"✅ 定位刷卡记录 Sheet:【{sheet_summary.name}】")
             
-            r = 4
-            while r < sheet_summary.nrows:
-                row_vals = sheet_summary.row_values(r)
-                is_emp_head = False
-                emp_id = None
-                for col_idx in range(len(row_vals)):
-                    val = str(row_vals[col_idx])
-                    if '工号：' in val:
-                        is_emp_head = True
-                        if col_idx + 1 < len(row_vals) and row_vals[col_idx + 1] != '':
+            # 单次线性 O(N) 高速提取所有员工打卡卡片 (毫秒级执行，彻底解决大表超时)
+            def parse_emp_block_data(e_id, d_row, t_rows):
+                emp_p = {}
+                for c_idx in range(1, len(d_row)):
+                    try:
+                        date_val = int(float(str(d_row[c_idx]).strip()))
+                    except:
+                        continue
+                    raw_times = []
+                    for t_row in t_rows:
+                        if c_idx < len(t_row):
+                            val_t = str(t_row[c_idx]).strip()
+                            if val_t:
+                                raw_times.extend(val_t.split(chr(10)))
+                    times = [t.strip() for t in raw_times if t.strip() and ":" in t]
+                    emp_p[date_val] = times
+                punch_records[e_id] = emp_p
+
+            cur_emp_id = None
+            cur_date_row = None
+            cur_time_rows = []
+
+            for r_idx in range(4, sheet_summary.nrows):
+                r_vals = sheet_summary.row_values(r_idx)
+                is_head = False
+                found_id = None
+                for col_idx, val in enumerate(r_vals):
+                    if "工号：" in str(val):
+                        is_head = True
+                        if col_idx + 1 < len(r_vals) and r_vals[col_idx + 1] != "":
                             try:
-                                emp_id = int(float(str(row_vals[col_idx + 1]).strip()))
+                                found_id = int(float(str(r_vals[col_idx + 1]).strip()))
                             except:
                                 pass
-                if is_emp_head and emp_id is not None:
-                    if r + 1 < sheet_summary.nrows:
-                        date_row = sheet_summary.row_values(r + 1)
+                        break
                         
-                        # 动态向下收集所有打卡时间行，直到遇到下一个包含 "工号：" 的行或到达表尾
-                        time_rows = []
-                        scan_r = r + 2
-                        while scan_r < sheet_summary.nrows:
-                            scan_row_vals = sheet_summary.row_values(scan_r)
-                            is_next_head = False
-                            for v in scan_row_vals:
-                                if '工号：' in str(v):
-                                    is_next_head = True
-                                    break
-                            if is_next_head:
-                                break
-                            time_rows.append(scan_row_vals)
-                            scan_r += 1
-                            
-                        emp_punches = {}
-                        for c_idx in range(1, len(date_row)):
-                            try:
-                                date_val = int(float(str(date_row[c_idx]).strip()))
-                            except:
-                                continue
-                            raw_times = []
-                            for t_row in time_rows:
-                                if c_idx < len(t_row):
-                                    val_t = str(t_row[c_idx]).strip()
-                                    if val_t:
-                                        raw_times.extend(val_t.split('\n'))
-                            times = [t.strip() for t in raw_times if t.strip() and ':' in t]
-                            emp_punches[date_val] = times
-                        punch_records[emp_id] = emp_punches
-                        r = scan_r
+                if is_head and found_id is not None:
+                    if cur_emp_id is not None and cur_date_row is not None:
+                        parse_emp_block_data(cur_emp_id, cur_date_row, cur_time_rows)
+                    cur_emp_id = found_id
+                    cur_date_row = None
+                    cur_time_rows = []
+                elif cur_emp_id is not None:
+                    if cur_date_row is None:
+                        cur_date_row = r_vals
                     else:
-                        r += 1
-                else:
-                    r += 1
-                    
+                        cur_time_rows.append(r_vals)
+                        
+            if cur_emp_id is not None and cur_date_row is not None:
+                parse_emp_block_data(cur_emp_id, cur_date_row, cur_time_rows)
         logs.append(f"✅ 成功从刷卡记录中解析出 {len(punch_records)} 名员工的实际刷卡卡片记录。")
         
         # 3. 辅助函数：将时间转换为分钟
