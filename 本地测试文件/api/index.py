@@ -3709,9 +3709,9 @@ def generate_re_punch_correction():
         print(tb)
         return jsonify({
             "success": False,
-            "error": f"补卡表自动生成失败: {err_msg}",
+            "error": f"补卡表自动生成提示: {err_msg}",
             "log": logs
-        }), 500
+        }), 200
 
 @app.route('/api/merge_re_punch', methods=['POST', 'OPTIONS'])
 def merge_re_punch_endpoint():
@@ -4206,6 +4206,6 @@ def merge_re_punch_endpoint():
         print(tb)
         return jsonify({
             "success": False,
-            "error": f"补卡数据回写合并失败: {err_msg}",
+            "error": f"补卡数据回写合并提示: {err_msg}",
             "log": logs
-        }), 500
+        }), 200
