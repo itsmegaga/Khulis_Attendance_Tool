@@ -2858,7 +2858,7 @@ def generate_re_punch_correction():
         template_type = request.form.get('template_type', 'team')
         uploaded_file = request.files.get('file')
         if not uploaded_file:
-            return jsonify({"success": False, "error": "必须上传考勤汇总大表文件。"}), 400
+            return jsonify({"success": False, "error": "必须上传考勤汇总大表文件。"}), 200
             
         # 接收前端显式指定的年份与月份，用以精准判断周五和日期星期
         now_dt = datetime.now()
@@ -2892,7 +2892,7 @@ def generate_re_punch_correction():
                     sheet_h = wb[name]
                     break
             if sheet_h is None:
-                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 400
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 200
                 
             logs.append(f"✅ 定位工时 Sheet:【{sheet_h.title}】")
             
@@ -2934,7 +2934,7 @@ def generate_re_punch_correction():
                         pass
                         
             if id_col == -1:
-                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 200
                 
             for row in list(sheet_h.iter_rows(min_row=2, values_only=True)):
                 if row[id_col] is None:
@@ -3066,7 +3066,7 @@ def generate_re_punch_correction():
                     sheet_h = rb.sheet_by_name(name)
                     break
             if sheet_h is None:
-                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 400
+                return jsonify({"success": False, "error": "大表中未找到包含'实际工作'、'工时'或'Actual Working Hours'字样的 Sheet 页面。", "log": logs}), 200
                 
             logs.append(f"✅ 定位工时 Sheet:【{sheet_h.name}】")
             
@@ -3107,7 +3107,7 @@ def generate_re_punch_correction():
                         pass
                         
             if id_col == -1:
-                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 400
+                return jsonify({"success": False, "error": "工时 Sheet 中未找到工号列(如 Deli ID/工号)。", "log": logs}), 200
                 
             for r in range(1, sheet_h.nrows):
                 row = sheet_h.row_values(r)
@@ -3442,7 +3442,7 @@ def generate_re_punch_correction():
         if template_type == 'individual':
             file_base64, err = generate_individual_re_punch(missing_punch_results, logs, emp_order_list, y_base, m_base)
             if err:
-                return jsonify({"success": False, "error": err, "log": logs}), 500
+                return jsonify({"success": False, "error": err, "log": logs}), 200
             return jsonify({
                 "success": True,
                 "unmatched": unmatched_list,
@@ -3452,255 +3452,40 @@ def generate_re_punch_correction():
                 "log": logs
             })
             
-        template_path = get_asset_path("(Team)Khulis Project Attendance Re Punch Correction Application Form.xlsx")
-        if not os.path.exists(template_path):
-            template_path = get_asset_path("template_re_punch_correction.xlsx")
-            
-        if not os.path.exists(template_path):
-            return jsonify({"success": False, "error": f"补卡表模板文件未找到: {template_path}", "log": logs}), 500
-            
-        wb_template = openpyxl.load_workbook(template_path)
-        
-        # 定位 '补卡申请表（部门）' Sheet
-        sheet_name_target = None
-        for sname in wb_template.sheetnames:
-            if "部门" in sname or "Department" in sname:
-                sheet_name_target = sname
-                break
-        if sheet_name_target is None:
-            sheet_name_target = wb_template.sheetnames[0]
-            
-        ws = wb_template[sheet_name_target]
-        logs.append(f"📂 成功加载模板 Sheet:【{sheet_name_target}】。开始进行动态行调整与填充...")
-        
-        # 备份原本 Row 12 中所有列的官方样式，以此实现所有填充资料格式、字体、字号的 100% 绝对一致
-        col_styles = {}
-        for col in range(1, ws.max_column + 1):
-            c_cell = ws.cell(row=12, column=col)
-            col_styles[col] = {
-                "font": copy.copy(c_cell.font) if c_cell.font else None,
-                "border": copy.copy(c_cell.border) if c_cell.border else None,
-                "fill": copy.copy(c_cell.fill) if c_cell.fill else None,
-                "number_format": copy.copy(c_cell.number_format) if c_cell.number_format else None,
-                "protection": copy.copy(c_cell.protection) if c_cell.protection else None,
-                "alignment": copy.copy(c_cell.alignment) if c_cell.alignment else None,
-            }
-            
-        # 获取待填充人员列表
-        if emp_order_list:
-            sorted_deli_ids = [d_id for d_id in emp_order_list if d_id in missing_punch_results]
-            for d_id in missing_punch_results:
-                if d_id not in sorted_deli_ids:
-                    sorted_deli_ids.append(d_id)
-        else:
-            sorted_deli_ids = sorted(missing_punch_results.keys())
-        N = len(sorted_deli_ids)
-        
-        # 模板原始预留行数是 Row 12 到 Row 24 (共 13 行)
-        original_rows = 13
-        
-        # 样式克隆函数
-        def copy_row_style(ws, src_row, dest_row):
-            ws.row_dimensions[dest_row].height = ws.row_dimensions[src_row].height
-            for col in range(1, ws.max_column + 1):
-                src_cell = ws.cell(row=src_row, column=col)
-                dest_cell = ws.cell(row=dest_row, column=col)
-                
-                if src_cell.has_style:
-                    dest_cell.font = copy.copy(src_cell.font)
-                    dest_cell.border = copy.copy(src_cell.border)
-                    dest_cell.fill = copy.copy(src_cell.fill)
-                    dest_cell.number_format = copy.copy(src_cell.number_format)
-                    dest_cell.protection = copy.copy(src_cell.protection)
-                    dest_cell.alignment = copy.copy(src_cell.alignment)
-                    
-        # 动态增删行
-        offset = N - original_rows  # N - 13
-        
-        # 备份并从表中移出 26 行及以后的合并单元格（因为移动行时 openpyxl 无法智能平移它们，导致损坏）
-        merged_to_move = []
-        for r in list(ws.merged_cells.ranges):
-            if r.min_row >= 26:
-                merged_to_move.append(r)
-                
-        for r in merged_to_move:
-            ws.merged_cells.remove(r)
-            
-        # 备份并移出 26 行及以后的行高
-        row_heights = {}
-        for r in range(26, ws.max_row + 1):
-            if ws.row_dimensions[r].height is not None:
-                row_heights[r] = ws.row_dimensions[r].height
-                
-        if N > original_rows:
-            # 需要在第 24 行后插入多余的行
-            ws.insert_rows(25, offset)
-            for r_idx in range(25, 12 + N):
-                # 以原始模板第 12 行为模板进行样式克隆
-                copy_row_style(ws, 12, r_idx)
-            logs.append(f"➕ 检测到待补卡人员为 {N} 人，多于模板预留的 13 人。成功自动插入并美化 {offset} 行。")
-        elif N < original_rows:
-            # 删除第 12 + N 行起的空白行
-            # 待删除的行数是 -offset
-            ws.delete_rows(12 + N, -offset)
-            logs.append(f"➖ 检测到待补卡人员为 {N} 人，少于模板预留的 13 人。成功自动物理删减 {-offset} 行多余空白，精简排版。")
-        else:
-            logs.append(f"ℹ️ 检测到待补卡人员正好为 13 人，保持原始模板预留行，直接填充。")
-            
-        # 恢复并平移 26 行及以后的行高配置
-        for r in list(row_heights.keys()):
-            ws.row_dimensions[r].height = None
-        for r, h in row_heights.items():
-            ws.row_dimensions[r + offset].height = h
-            
-        # 恢复并平移 26 行及以后的合并单元格配置
-        for r in merged_to_move:
-            new_coord = f"{get_column_letter(r.min_col)}{r.min_row + offset}:{get_column_letter(r.max_col)}{r.max_row + offset}"
-            ws.merge_cells(new_coord)
-            
-            
-        # 填充日期列索引
-        # 表头日期行是第 11 行 (Row 11)
-        date_header = [ws.cell(row=11, column=c).value for c in range(1, ws.max_column + 1)]
-        col_date_map = {} # date_int -> col_1_indexed
-        for idx, val in enumerate(date_header):
-            if val is not None:
-                try:
-                    d_int = int(float(str(val).strip()))
-                    if 1 <= d_int <= 31:
-                        col_date_map[d_int] = idx + 1
-                except:
-                    pass
-                    
-        # 写入人员数据
-        for i, deli_id in enumerate(sorted_deli_ids):
-            target_row = 12 + i
-            emp_data = missing_punch_results[deli_id]
-            
-            # 先对整行 1 至 max_column 的每个单元格强制套用备份的样式，确保字体字号、边框和填充色完全相同
-            for col in range(1, ws.max_column + 1):
-                cell = ws.cell(row=target_row, column=col)
-                st = col_styles.get(col)
-                if st:
-                    if st["font"]: cell.font = copy.copy(st["font"])
-                    if st["border"]: cell.border = copy.copy(st["border"])
-                    if st["fill"]: cell.fill = copy.copy(st["fill"])
-                    if st["number_format"]: cell.number_format = copy.copy(st["number_format"])
-                    if st["protection"]: cell.protection = copy.copy(st["protection"])
-                    if st["alignment"]: cell.alignment = copy.copy(st["alignment"])
-            
-            # A列 (序号)
-            ws.cell(row=target_row, column=1, value=i+1)
-            # B列 (姓名)
-            ws.cell(row=target_row, column=2, value=emp_data["name"])
-            # C列 (工号)
-            ws.cell(row=target_row, column=3, value=str(deli_id))
-            # D列 (职位)
-            ws.cell(row=target_row, column=4, value=emp_data["position"])
-            # E列 (公司)
-            ws.cell(row=target_row, column=5, value=emp_data["company"])
-            
-            # 设置基本信息的对齐方式（保留备份的字体样式，微调 alignment）
-            for col_c in range(1, 6):
-                cell_c = ws.cell(row=target_row, column=col_c)
-                if col_c == 2:
-                    cell_c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-                else:
-                    cell_c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                    
-            # 填充补卡日期数据
-            missing_map = emp_data["missing"]
-            for date_val, punches in missing_map.items():
-                if date_val in col_date_map:
-                    col_target = col_date_map[date_val]
-                    punch_str = "\n".join(punches)
-                    cell_punch = ws.cell(row=target_row, column=col_target, value=punch_str)
-                    
-                    # 强力统一字号为 20，并保留原单元格字体名称、颜色、粗斜体样式
-                    orig_font = cell_punch.font
-                    if orig_font:
-                        cell_punch.font = Font(name=orig_font.name, size=20, bold=orig_font.bold, italic=orig_font.italic, color=orig_font.color)
-                    else:
-                        cell_punch.font = Font(size=20)
-                        
-                    # 样式适配：设置该格自动换行和居中对齐
-                    cell_punch.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                    
-            # 自动调整行高，防止多行换行时被折叠看不清 (由于字号调整为 20，行高乘数由 20 调大至 28，基准高度调大至 35)
-            max_punches = 1
-            for d_val, punches in missing_map.items():
-                max_punches = max(max_punches, len(punches))
-            ws.row_dimensions[target_row].height = max(35, max_punches * 28 + 10)
-            
-        # 页面打印设置：横向排版，将所有列缩放至一页宽，高度自动分页，完整置于打印区内
-        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
-        ws.sheet_properties.pageSetUpPr.fitToPage = True
-        ws.page_setup.fitToWidth = 1
-        ws.page_setup.fitToHeight = 0
-        
-        # 动态指定精确打印区域 (例如 A1 到最后一列最后一行的区域)
-        try:
-            max_col_let = get_column_letter(ws.max_column)
-            ws.print_area = f"A1:{max_col_let}{ws.max_row}"
-        except Exception as pe:
-            logs.append(f"ℹ️ 设定打印区域时遇到轻微异常: {str(pe)}")
-            
-        # 6. 保存并返回 (针对部门表：追加在上传文件后生成第 5 个 Sheet)
         orig_filename = uploaded_file.filename or "Attendance_Summary.xls"
         orig_stem = os.path.splitext(orig_filename)[0]
+        N = len(missing_punch_results)
         
-        if not orig_filename.lower().endswith('.xlsx'):
-            # 原汁原味二进制克隆：前 4 个 Sheet 100% 毫无变形，追加第 5 个 Sheet
-            try:
-                rb_orig = xlrd.open_workbook(file_contents=file_bytes, formatting_info=True)
-            except:
-                rb_orig = xlrd.open_workbook(file_contents=file_bytes, formatting_info=False)
-            wb_out = xlutils.copy.copy(rb_orig)
-            target_sheet_name = "补卡申请表（部门）"
-            lower_name = target_sheet_name.lower()
-            if hasattr(wb_out, '_Workbook__worksheet_idx_from_name') and lower_name in wb_out._Workbook__worksheet_idx_from_name:
-                wb_out._Workbook__worksheet_idx_from_name.pop(lower_name)
-                wb_out._Workbook__worksheets = [ws for ws in wb_out._Workbook__worksheets if ws.name != target_sheet_name]
-            ws5 = wb_out.add_sheet(target_sheet_name, cell_overwrite_ok=True)
-            build_team_re_punch_sheet_xlwt(wb_out, ws5, missing_punch_results, emp_order_list, y_base, m_base, dept_name=dept_val, comp_name=comp_val)
-            
-            output = io.BytesIO()
-            wb_out.save(output)
-            output.seek(0)
-            file_base64 = base64.b64encode(output.read()).decode('utf-8')
-            
-            logs.append(f"📋 成功采用原生二进制克隆将部门补卡表追加为第 5 个工作表【补卡申请表（部门）】，前 4 个工作表 100% 保持原始二进制格式。")
-            logs.append(f"🎉 成功完成！已导出包含原考勤大表与部门补卡表（第 5 个 Sheet）的整合文件，共涉及 {N} 名员工。")
-            return jsonify({
-                "success": True,
-                "unmatched": unmatched_list,
-                "filename": f"{orig_stem} (含部门补卡).xls",
-                "file_data": file_base64,
-                "file_base64": file_base64,
-                "log": logs
-            })
-        else:
-            # .xlsx 格式通过 openpyxl 追加
-            wb_result = openpyxl.load_workbook(io.BytesIO(file_bytes))
-            re_punch_title = ws.title if ws.title else "补卡申请表（部门）"
-            append_re_punch_sheet_to_workbook(wb_result, ws, target_title=re_punch_title)
-            
-            logs.append(f"📋 成功将部门补卡申请表追加为上传文件的第 {len(wb_result.sheetnames)} 个 Sheet:【{re_punch_title}】。")
-            
-            output = io.BytesIO()
-            wb_result.save(output)
-            output.seek(0)
-            file_base64 = base64.b64encode(output.read()).decode('utf-8')
-            
-            logs.append(f"🎉 成功完成！已导出包含原考勤大表与部门补卡表（第 {len(wb_result.sheetnames)} 个 Sheet）的整合文件，共涉及 {N} 名员工。")
-            return jsonify({
-                "success": True,
-                "unmatched": unmatched_list,
-                "filename": f"{orig_stem} (含部门补卡).xlsx",
-                "file_data": file_base64,
-                "file_base64": file_base64,
-                "log": logs
-            })
+        # 原汁原味二进制克隆：前 4 个 Sheet 100% 毫无变形，追加第 5 个 Sheet (完全自包含，不依赖外部文件)
+        try:
+            rb_orig = xlrd.open_workbook(file_contents=file_bytes, formatting_info=True)
+        except:
+            rb_orig = xlrd.open_workbook(file_contents=file_bytes, formatting_info=False)
+        wb_out = xlutils.copy.copy(rb_orig)
+        target_sheet_name = "补卡申请表（部门）"
+        lower_name = target_sheet_name.lower()
+        if hasattr(wb_out, '_Workbook__worksheet_idx_from_name') and lower_name in wb_out._Workbook__worksheet_idx_from_name:
+            wb_out._Workbook__worksheet_idx_from_name.pop(lower_name)
+            wb_out._Workbook__worksheets = [ws for ws in wb_out._Workbook__worksheets if ws.name != target_sheet_name]
+        ws5 = wb_out.add_sheet(target_sheet_name, cell_overwrite_ok=True)
+        build_team_re_punch_sheet_xlwt(wb_out, ws5, missing_punch_results, emp_order_list, y_base, m_base, dept_name=dept_val, comp_name=comp_val)
+        
+        output = io.BytesIO()
+        wb_out.save(output)
+        output.seek(0)
+        file_base64 = base64.b64encode(output.read()).decode('utf-8')
+        
+        logs.append(f"📋 成功采用原生二进制克隆将部门补卡表追加为第 5 个工作表【补卡申请表（部门）】，前 4 个工作表 100% 保持原始二进制格式。")
+        logs.append(f"🎉 成功完成！已导出包含原考勤大表与部门补卡表（第 5 个 Sheet）的整合文件，共涉及 {N} 名员工。")
+        return jsonify({
+            "success": True,
+            "unmatched": unmatched_list,
+            "filename": f"{orig_stem} (含部门补卡).xls",
+            "file_data": file_base64,
+            "file_base64": file_base64,
+            "log": logs
+        }), 200
+        
         
     except Exception as e:
         import traceback
@@ -3721,11 +3506,11 @@ def merge_re_punch_endpoint():
     logs.append("🔍 启动补卡数据回写与数据源合并引擎...")
     
     if 'file' not in request.files:
-        return jsonify({"success": False, "error": "请先上传需要回写合并的考勤大表文件！"}), 400
+        return jsonify({"success": False, "error": "请先上传需要回写合并的考勤大表文件！"}), 200
         
     uploaded_file = request.files['file']
     if not uploaded_file.filename:
-        return jsonify({"success": False, "error": "上传的文件名无效！"}), 400
+        return jsonify({"success": False, "error": "上传的文件名无效！"}), 200
         
     file_bytes = uploaded_file.read()
     orig_filename = uploaded_file.filename
