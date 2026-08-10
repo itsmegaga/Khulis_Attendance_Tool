@@ -427,75 +427,158 @@ body {
     color: var(--text-muted);
 }
 
-/* 终端控制台日志窗口 - 暖色木质色调，非常优雅自然，像打字机一样打印 */
+/* 终端控制台日志窗口 - 极简清爽可折叠设计 */
 .console-box {
-    margin-top: 24px;
-    border-radius: 8px;
-    background: #eae5d9;
-    border: 1px solid var(--border-color);
+    margin-top: 16px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid rgba(226, 232, 240, 0.9);
     overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.collapsible-console {
+    background: #f8fafc;
 }
 
 .console-header {
-    padding: 10px 18px;
-    background: #dfd8c7;
-    border-bottom: 1px solid var(--border-color);
+    padding: 10px 16px;
+    background: #f1f5f9;
+    border-bottom: 1px solid transparent;
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-size: 0.8rem;
     color: var(--text-primary);
-    font-weight: 700;
-    letter-spacing: 0.5px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.2s ease;
+}
+
+.console-header:hover {
+    background: #e2e8f0;
+}
+
+.console-box.is-open .console-header {
+    border-bottom-color: rgba(226, 232, 240, 0.9);
+}
+
+.console-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.console-toggle-arrow {
+    display: inline-block;
+    font-size: 11px;
+    color: #64748b;
+    transition: transform 0.25s ease;
+    font-family: inherit;
+}
+
+.console-box.is-open .console-toggle-arrow {
+    transform: rotate(90deg);
+}
+
+.log-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: rgba(100, 116, 139, 0.12);
+    color: #475569;
+    font-size: 11px;
+    font-weight: 500;
 }
 
 .console-clear-btn {
     background: transparent;
-    border: none;
-    color: var(--primary);
-    font-weight: 600;
+    border: 1px solid rgba(203, 213, 225, 0.8);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: #64748b;
+    font-weight: 500;
     cursor: pointer;
+    transition: all 0.2s ease;
 }
 
 .console-clear-btn:hover {
-    color: var(--primary-hover);
+    background: #ffffff;
+    color: #0f172a;
+    border-color: #94a3b8;
 }
 
 .console-content {
-    padding: 16px 20px;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 0.85rem;
-    color: #433c37;
-    max-height: 180px;
+    padding: 14px 18px;
+    font-family: 'SF Mono', Consolas, Monaco, 'Courier New', monospace;
+    font-size: 0.8rem;
+    color: #334155;
+    background: #ffffff;
+    max-height: 200px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 6px;
     scroll-behavior: smooth;
+    line-height: 1.6;
 }
 
-.console-content div {
-    line-height: 1.5;
-    word-break: break-all;
+.console-content div, .console-content .console-line, .console-content .log-item {
+    word-break: break-word;
     position: relative;
-    padding-left: 12px;
+    padding-left: 14px;
 }
 
-.console-content div::before {
+.console-content div::before, .console-content .console-line::before, .console-content .log-item::before {
     content: '›';
     position: absolute;
-    left: 0;
-    color: var(--primary);
+    left: 2px;
+    color: #3b82f6;
     font-weight: bold;
 }
 
 .console-content::-webkit-scrollbar {
-    width: 6px;
+    width: 5px;
 }
 
 .console-content::-webkit-scrollbar-thumb {
-    background: rgba(29, 24, 22, 0.15);
+    background: rgba(148, 163, 184, 0.4);
     border-radius: 3px;
+}
+
+/* 下载卡片精致美化 (极简优雅，视觉焦点) */
+.download-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+    border: 1px solid rgba(34, 197, 94, 0.25);
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 10px 25px -5px rgba(34, 197, 94, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.02);
+    animation: fadeInTab 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.download-card .file-info {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.download-card .file-icon {
+    font-size: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    background: rgba(34, 197, 94, 0.1);
+    border-radius: 10px;
+    flex-shrink: 0;
 }
 
 /* 结果横幅 - 复古沙石纸感 */
@@ -1158,9 +1241,54 @@ body {
     animation: modalFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes modalFadeIn {
-    from { opacity: 0; transform: scale(0.95) translateY(10px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
+/* Feature Tabs Component - 精致分段控制器风格 */
+.feature-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 28px;
+    background: #eae6dc;
+    padding: 5px;
+    border-radius: 14px;
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.feature-tab-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 18px;
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.feature-tab-btn:hover {
+    color: #1e293b;
+    background: rgba(255, 255, 255, 0.4);
+}
+
+.feature-tab-btn.active {
+    background: #ffffff;
+    color: var(--primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    border: 1px solid rgba(217, 119, 54, 0.2);
+}
+
+.feature-panel {
+    animation: fadeInTab 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fadeInTab {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 
