@@ -250,14 +250,28 @@ document.addEventListener('DOMContentLoaded', () => {
             progressBarFill.style.width = '80%';
             progressStatus.textContent = currentLang === 'zh' ? '正在生成补卡申请表并克隆表格线样式...' : 'Generating missed punch forms and copying formats...';
 
-            const data = await response.json();
+            const rawText = await response.text();
+            let data;
+            try {
+                data = JSON.parse(rawText);
+            } catch (pErr) {
+                console.error("Non-JSON response:", rawText);
+                if (response.status === 403 || rawText.includes("Forbidden")) {
+                    throw new Error("服务器访问受限 (403 Forbidden)。请检查网络代理或刷新页面后重试。");
+                } else if (response.status === 504 || rawText.includes("TIMEOUT")) {
+                    throw new Error("处理超时 (504)。文件数据量较大，请重试。");
+                } else {
+                    throw new Error(`服务器返回异常 (HTTP ${response.status})：${rawText.slice(0, 120)}`);
+                }
+            }
+
+            if (data.log && Array.isArray(data.log)) {
+                data.log.forEach(l => appendLog(l));
+            }
+
             if (!response.ok || !data.success) {
                 const failMsg = currentLang === 'zh' ? '补卡申请表自动生成失败！' : 'Missed punch form generation failed!';
                 throw new Error(data.error || failMsg);
-            }
-
-            if (data.log) {
-                data.log.forEach(l => appendLog(l));
             }
 
             const unmatchedBanner = document.getElementById('unmatchedBanner');
@@ -473,7 +487,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
 
                 clearInterval(progressInterval);
-                const data = await response.json();
+                
+                const rawText = await response.text();
+                let data;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (pErr) {
+                    console.error("Non-JSON merge response:", rawText);
+                    if (response.status === 403 || rawText.includes("Forbidden")) {
+                        throw new Error("服务器访问受限 (403 Forbidden)。请检查网络代理或刷新页面重试。");
+                    } else if (response.status === 504 || rawText.includes("TIMEOUT")) {
+                        throw new Error("服务响应超时 (504)。文件较大，请稍后重试。");
+                    } else {
+                        throw new Error(`服务器返回异常 (HTTP ${response.status})：${rawText.slice(0, 150)}`);
+                    }
+                }
+
+                if (data.log && Array.isArray(data.log)) {
+                    data.log.forEach(item => appendMergeLog(item));
+                }
 
                 if (!response.ok || !data.success) {
                     throw new Error(data.error || '回写合并处理异常');
@@ -481,10 +513,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 mergeProgressFill.style.width = '100%';
                 mergeProgressText.textContent = currentLang === 'zh' ? '✨ 回写合并圆满成功！' : '✨ Merge completed successfully!';
-
-                if (data.log && Array.isArray(data.log)) {
-                    data.log.forEach(item => appendMergeLog(item));
-                }
 
                 mergeResultBase64 = data.file_data || data.file_base64;
                 mergeResultFilename = data.filename || `${mergeFile.name.replace(/\.[^/.]+$/, '')} (已合并补卡数据).xls`;
@@ -502,8 +530,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.error(err);
                 clearInterval(progressInterval);
                 mergeProgressContainer.style.display = 'none';
-                alert(currentLang === 'zh' ? `回写合并失败: ${err.message}` : `Merge failed: ${err.message}`);
-                appendMergeLog(currentLang === 'zh' ? `❌ 错误：${err.message}` : `❌ Error: ${err.message}`);
+                alert(currentLang === 'zh' ? `⚠️ 回写合并提示:\n\n${err.message}` : `Merge failed: ${err.message}`);
+                appendMergeLog(currentLang === 'zh' ? `❌ 提示：${err.message}` : `❌ Error: ${err.message}`);
             } finally {
                 mergeActionBtn.disabled = false;
             }

@@ -63,6 +63,13 @@ if not getattr(xlutils.filter.XLWTWriter, '_is_patched', False):
 
 app = Flask(__name__, static_folder='../', static_url_path='')
 
+@app.after_request
+def add_cors_headers(response):
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type,Authorization,X-Requested-With'
+    response.headers['Access-Control-Allow-Methods'] = 'GET,PUT,POST,DELETE,OPTIONS'
+    return response
+
 def get_asset_path(filename):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = [
@@ -2841,8 +2848,10 @@ def generate_individual_re_punch(missing_punch_results, logs, emp_order_list=Non
     return file_base64, None
 
 
-@app.route('/api/generate_re_punch', methods=['POST'])
+@app.route('/api/generate_re_punch', methods=['POST', 'OPTIONS'])
 def generate_re_punch_correction():
+    if request.method == 'OPTIONS':
+        return jsonify({"success": True}), 200
     logs = []
     logs.append("🔍 启动单文件工时智能比对与补卡生成引擎...")
     try:
@@ -3704,8 +3713,10 @@ def generate_re_punch_correction():
             "log": logs
         }), 500
 
-@app.route('/api/merge_re_punch', methods=['POST'])
+@app.route('/api/merge_re_punch', methods=['POST', 'OPTIONS'])
 def merge_re_punch_endpoint():
+    if request.method == 'OPTIONS':
+        return jsonify({"success": True}), 200
     logs = []
     logs.append("🔍 启动补卡数据回写与数据源合并引擎...")
     
@@ -3774,7 +3785,7 @@ def merge_re_punch_endpoint():
                 s5 = rb.sheet_by_index(4)
                 
             if s5 is None:
-                raise ValueError("未在文件中找到【补卡申请表】（Sheet 5）！请确保上传的文件包含第 5 个补卡工作表。")
+                raise ValueError("未在上传的文件中检测到【补卡申请表（部门）】工作表！\n\n📌 操作指引：\n1. 请先点击顶部的【功能一：智能反推生成补卡申请表】；\n2. 上传您的考勤大表，生成并下载包含第 5 个补卡表的新文件；\n3. 再将生成后的文件上传至此处执行回写合并。")
             logs.append(f"✅ 定位部门补卡申请表:【{s5.name}】")
             
             # 1. 从 Sheet 5 提取补卡记录
