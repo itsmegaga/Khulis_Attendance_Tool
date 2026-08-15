@@ -1,29 +1,5 @@
 {
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 60,
-      "memory": 1024
-    }
-  },
-  "builds": [
-    {
-      "src": "api/index.py",
-      "use": "@vercel/python"
-    },
-    {
-      "src": "*.html",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "*.js",
-      "use": "@vercel/static"
-    },
-    {
-      "src": "style.css",
-      "use": "@vercel/static"
-    }
-  ],
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "api/index.py" }
+    { "source": "/api/(.*)", "destination": "/api/index.py" }
   ]
 }
