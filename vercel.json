@@ -1,5 +1,12 @@
 {
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.py" }
+  ],
+  "redirects": [
+    { "source": "/re_punch.html", "destination": "/", "permanent": true },
+    { "source": "/calc_hours.html", "destination": "/", "permanent": true },
+    { "source": "/merge.html", "destination": "/", "permanent": true },
+    { "source": "/verify.html", "destination": "/", "permanent": true },
+    { "source": "/verify_hours.html", "destination": "/", "permanent": true }
   ]
 }

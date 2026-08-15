@@ -95,21 +95,31 @@ def format_time(total_minutes):
     minutes = total_minutes % 60
     return f"{hours:02d}:{minutes:02d}"
 
-def generate_swipe_times(hours):
+def generate_swipe_times(hours, pm_start_hour=15):
     # 1. AM start (05:20 ~ 05:40)
     t1_min = 5 * 60 + random.randint(20, 40)
-    # 2. AM end (12:20 ~ 12:40)
-    t2_min = 12 * 60 + random.randint(20, 40)
-    # 3. PM start (14:20 ~ 14:40)
-    t3_min = 14 * 60 + random.randint(20, 40)
-    # 4. PM end: 19:00 + (hours - 10) hours + (20 ~ 40) mins
-    theory_end_min = 19 * 60 + int((hours - 10.0) * 60)
-    t4_min = theory_end_min + random.randint(20, 40)
     
-    # Logic check: Ensure T4 is at least 15-30 minutes after T3
-    if t4_min < t3_min + 15:
-        t4_min = t3_min + random.randint(15, 30)
+    # 2. 判断是否是半天工时 (小于等于 6 小时)
+    if hours <= 6.0:
+        # 上午下班打卡：6:00 加上工时，再延后 20~40 分钟通勤
+        theory_am_end = 6.0 + hours
+        t2_min = int(theory_am_end * 60) + random.randint(20, 40)
+        t3_min = 0
+        t4_min = 0
+    else:
+        # 3. 全天工时，上午下班固定在 12:20 ~ 12:40
+        t2_min = 12 * 60 + random.randint(20, 40)
+        # 4. PM start (14:20 ~ 14:40 若15点上班；13:20 ~ 13:40 若14点上班)
+        t3_min = (pm_start_hour - 1) * 60 + random.randint(20, 40)
+        # 5. PM end: 标准10小时工作制下，14点上班对应18点下班，15点上班对应19点下班
+        base_pm_end = 18 if pm_start_hour == 14 else 19
+        theory_end_min = base_pm_end * 60 + int((hours - 10.0) * 60)
+        t4_min = theory_end_min + random.randint(20, 40)
         
+        # Logic check: Ensure T4 is at least 15-30 minutes after T3
+        if t4_min < t3_min + 15:
+            t4_min = t3_min + random.randint(15, 30)
+            
     return format_time(t1_min), format_time(t2_min), format_time(t3_min), format_time(t4_min)
 
 @app.route('/')
@@ -164,6 +174,15 @@ def generate_records():
         if not uploaded_file:
             return jsonify({"success": False, "error": "请先选择需要上传的名单文件 (.xls)"}), 400
         
+        # 接收并判定下午上班时间 (14点或15点)
+        pm_start_hour_str = request.form.get('pm_start_hour', '15')
+        try:
+            pm_start_hour = int(pm_start_hour_str)
+            if pm_start_hour not in [14, 15]:
+                pm_start_hour = 15
+        except:
+            pm_start_hour = 15
+            
         filename = uploaded_file.filename
         if not filename.lower().endswith('.xls'):
             return jsonify({
@@ -171,7 +190,7 @@ def generate_records():
                 "error": "上传的文件格式错误！系统只支持旧版 Excel 97-2003 工作簿 (.xls) 格式。如果您是 .xlsx，请用 Excel 或 WPS 打开后「另存为」.xls 格式再重新上传。"
             }), 400
             
-        logs.append(f"成功接收到上传的文件: {filename}")
+        logs.append(f"成功接收到上传的文件: {filename}，下午上班时间设定为: {pm_start_hour}:00")
         
         # 1. 读名单与工时
         file_bytes = uploaded_file.read()
@@ -356,9 +375,12 @@ def generate_records():
                 col_idx = 1 + d_idx
                 hours = emp["工时"].get(day)
                 if hours is not None and hours > 0:
-                    t1, t2, t3, t4 = generate_swipe_times(hours)
+                    t1, t2, t3, t4 = generate_swipe_times(hours, pm_start_hour)
                     w_sheet.write(curr_row + 2, col_idx, f"{t1}\n{t2}", get_wrap_style(am_styles[col_idx]))
-                    w_sheet.write(curr_row + 3, col_idx, f"{t3}\n{t4}", get_wrap_style(pm_styles[col_idx]))
+                    if hours <= 6.0:
+                        w_sheet.write(curr_row + 3, col_idx, "", get_wrap_style(pm_styles[col_idx]))
+                    else:
+                        w_sheet.write(curr_row + 3, col_idx, f"{t3}\n{t4}", get_wrap_style(pm_styles[col_idx]))
                     total_days_written += 1
                     
             curr_row += 4

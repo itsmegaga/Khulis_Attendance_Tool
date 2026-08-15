@@ -1293,5 +1293,172 @@ body {
     to { opacity: 1; transform: translateY(0); }
 }
 
+/* 下午上班时间选择弹窗 (精美毛玻璃卡片设计) */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 11000;
+    animation: modalFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-card {
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 20px;
+    padding: 30px;
+    width: 480px;
+    max-width: 90vw;
+    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.15);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    animation: modalSlideUp 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.15);
+}
+
+.modal-card.glass {
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.modal-icon {
+    font-size: 28px;
+}
+
+.modal-header h3 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #1e293b;
+    margin: 0;
+}
+
+.modal-desc {
+    font-size: 0.9rem;
+    color: #475569;
+    line-height: 1.5;
+    margin: 0;
+}
+
+/* 时间选项卡片 */
+.time-options {
+    display: flex;
+    gap: 16px;
+    width: 100%;
+}
+
+.time-option-card {
+    flex: 1;
+    position: relative;
+    cursor: pointer;
+}
+
+.time-option-card input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.option-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 20px 10px;
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    transition: all 0.25s ease;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+.time-option-card:hover .option-content {
+    border-color: #cbd5e1;
+    transform: translateY(-2px);
+}
+
+/* 选中高亮状态 */
+.time-option-card input[type="radio"]:checked + .option-content {
+    border-color: var(--primary);
+    background: linear-gradient(135deg, #ffffff 0%, #fff7ed 100%);
+    box-shadow: 0 10px 15px -3px rgba(217, 119, 54, 0.12);
+}
+
+.option-time {
+    font-size: 1.85rem;
+    font-weight: 700;
+    color: #1e293b;
+    font-family: 'Outfit', sans-serif;
+    transition: color 0.2s ease;
+}
+
+.time-option-card input[type="radio"]:checked + .option-content .option-time {
+    color: var(--primary);
+}
+
+.option-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #64748b;
+}
+
+.time-option-card input[type="radio"]:checked + .option-content .option-label {
+    color: #b45309;
+}
+
+/* 底部操作 */
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+.btn-cancel {
+    background: #f1f5f9 !important;
+    color: #475569 !important;
+}
+
+.btn-cancel:hover {
+    background: #e2e8f0 !important;
+    color: #1e293b !important;
+}
+
+.btn-confirm {
+    background: var(--primary) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(217, 119, 54, 0.25);
+}
+
+.btn-confirm:hover {
+    background: #c25e1a !important;
+    transform: translateY(-1px);
+}
+
+@keyframes modalFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes modalSlideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
 
 
