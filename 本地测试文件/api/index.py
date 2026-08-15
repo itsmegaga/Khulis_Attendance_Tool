@@ -185,13 +185,32 @@ def generate_records():
         sheet_list = rb_list.sheet_by_index(0)
         logs.append(f"成功解析名单 Sheet，共 {sheet_list.nrows} 行数据。")
         
-        # 16-31, 1-15 序列
-        days_seq = [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        # 动态解析名单第一行表头，自动判定具体考勤天数与是否有31号
+        days_seq = []
+        date_col_indices = []
+        header_vals = sheet_list.row_values(0) if sheet_list.nrows > 0 else []
+        for col_idx in range(6, len(header_vals)):
+            val = header_vals[col_idx]
+            if val is None or val == "":
+                continue
+            val_str = str(val).strip()
+            if "总" in val_str or "Total" in val_str.lower():
+                break
+            try:
+                day_num = int(float(val_str))
+                if 1 <= day_num <= 31:
+                    days_seq.append(day_num)
+                    date_col_indices.append(col_idx)
+            except ValueError:
+                break
+                
+        min_needed_cols = 6 + len(days_seq)
+        logs.append(f"从表头检测到实际考勤日期序列为: {days_seq}，共 {len(days_seq)} 天。")
         
         employees = []
         for r in range(1, sheet_list.nrows):
             vals = sheet_list.row_values(r)
-            if len(vals) < 37:
+            if len(vals) < min_needed_cols:
                 continue
             
             # 工号 D列 (index 3)
@@ -211,7 +230,8 @@ def generate_records():
             
             hours_dict = {}
             for idx, day in enumerate(days_seq):
-                h_val = vals[6 + idx] # 工时从 G列 (index 6) 开始
+                real_col = date_col_indices[idx]
+                h_val = vals[real_col]
                 if h_val != "" and h_val is not None:
                     try:
                         hours_dict[day] = float(h_val)
@@ -1187,10 +1207,12 @@ def verify_department_attendance():
         dept_file = request.files.get('dept_file')
         summary_file = request.files.get('summary_file')
         
-        if not dept_file or not summary_file:
-            return jsonify({"success": False, "error": "必须上传部门名单和汇总表两个文件。"}), 400
-            
-        logs.append("📂 接收到部门名单与考勤汇总表。开始解析部门名单人员...")
+        dept_raw_name = dept_file.filename or ""
+        dept_stem = os.path.splitext(dept_raw_name)[0].strip() if dept_raw_name else "Team"
+        if not dept_stem:
+            dept_stem = "Team"
+
+        logs.append(f"📂 接收到部门名单【{dept_raw_name or '未命名'}】与考勤汇总表。开始解析部门名单人员...")
         
         # 1. 读入 部门名单.xlsx
         dept_bytes = dept_file.read()
@@ -1240,6 +1262,35 @@ def verify_department_attendance():
         sheet_cards_in = rb_summary.sheet_by_index(0)
         sheet_stats_in = rb_summary.sheet_by_index(1)
         
+        # 2.2 提取考勤日期范围并生成后缀（例如 '7.16-7.22'）
+        date_suffix = ""
+        for r_idx in range(sheet_cards_in.nrows):
+            for c_idx in range(sheet_cards_in.ncols):
+                val_str = str(sheet_cards_in.cell_value(r_idx, c_idx)).strip()
+                if "考勤日期" in val_str or "统计日期" in val_str or "日期" in val_str:
+                    match_dt = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*[～~至到\-—_]\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", val_str)
+                    if match_dt:
+                        y1, m1, d1, y2, m2, d2 = match_dt.groups()
+                        date_suffix = f"{int(m1)}.{int(d1)}-{int(m2)}.{int(d2)}"
+                        break
+            if date_suffix:
+                break
+
+        if not date_suffix:
+            for r_idx in range(min(15, sheet_cards_in.nrows)):
+                for c_idx in range(sheet_cards_in.ncols):
+                    val_str = str(sheet_cards_in.cell_value(r_idx, c_idx)).strip()
+                    match_dt = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*[～~至到\-—_]\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", val_str)
+                    if match_dt:
+                        y1, m1, d1, y2, m2, d2 = match_dt.groups()
+                        date_suffix = f"{int(m1)}.{int(d1)}-{int(m2)}.{int(d2)}"
+                        break
+                if date_suffix:
+                    break
+
+        if date_suffix:
+            logs.append(f"📅 识别到考勤时间段：{date_suffix}")
+
         # 2.5 提取部门刷卡记录汇总表中对应有数据的日期序列
         sorted_dates = []
         if sheet_cards_in.nrows > 5:
@@ -1534,17 +1585,33 @@ def verify_department_attendance():
                 wb_out.save(xls_out)
                 xls_out.seek(0)
                 
-                # 打包放入 ZIP，文件名调整为 Team Attendance Summary - Sheet Name.xls
-                zip_file.writestr(f"Team Attendance Summary - {sheet_name}.xls", xls_out.read())
-                logs.append(f"📦 班组【{sheet_name}】成功导出为 [Team Attendance Summary - {sheet_name}.xls]，包含 {curr_row_stat - 1} 名员工记录。")
+                # 打包放入 ZIP，文件名按要求调整为：{班组名} Attendance Summary - {日期段}.xls
+                if date_suffix:
+                    out_excel_name = f"{sheet_name} Attendance Summary - {date_suffix}.xls"
+                else:
+                    out_excel_name = f"{sheet_name} Attendance Summary.xls"
+                zip_file.writestr(out_excel_name, xls_out.read())
+                logs.append(f"📦 班组【{sheet_name}】成功导出为 [{out_excel_name}]，包含 {curr_row_stat - 1} 名员工记录。")
 
         zip_buffer.seek(0)
         file_base64 = base64.b64encode(zip_buffer.read()).decode('utf-8')
         
+        if len(valid_sheets_data) == 1:
+            single_dept_name = valid_sheets_data[0][0]
+            if date_suffix:
+                zip_filename = f"{single_dept_name} Attendance Summary - {date_suffix}.zip"
+            else:
+                zip_filename = f"{single_dept_name} Attendance Summary.zip"
+        else:
+            if date_suffix:
+                zip_filename = f"{dept_stem} Attendance Summaries - {date_suffix}.zip"
+            else:
+                zip_filename = f"{dept_stem} Attendance Summaries.zip"
+
         logs.append(f"🎉 成功归集打包！共识别生成 {len(valid_sheets_data)} 个非空班组的考勤记录表。")
         return jsonify({
             "success": True,
-            "filename": "Team_Attendance_Summaries.zip",
+            "filename": zip_filename,
             "file_data": file_base64,
             "log": logs
         })
