@@ -159,6 +159,7 @@ def download_dept_template():
 def generate_records():
     logs = []
     try:
+        logs.append(f"DEBUG PATH: {__file__}")
         uploaded_file = request.files.get('file')
         if not uploaded_file:
             return jsonify({"success": False, "error": "请先选择需要上传的名单文件 (.xls)"}), 400
