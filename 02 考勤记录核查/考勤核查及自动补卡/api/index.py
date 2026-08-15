@@ -361,8 +361,8 @@ def generate_records():
             w_sheet_yrc = wb_target.get_sheet(1)
             sheet_temp_yrc = rb_temp.sheet_by_name("名单")
             
-            # 1. 覆盖写入上传名单中的员工数据 (r >= 1)
-            for r in range(1, sheet_list.nrows):
+            # 1. 覆盖写入上传名单中的所有行与列数据 (r >= 0, 包含第 0 行表头)
+            for r in range(sheet_list.nrows):
                 r_yrc = w_sheet_yrc.row(r)
                 if r < sheet_temp_yrc.nrows:
                     if r in sheet_temp_yrc.rowinfo_map:
@@ -373,12 +373,16 @@ def generate_records():
                         r_yrc.height = sheet_temp_yrc.rowinfo_map[1].height
                         r_yrc.height_mismatch = True
                         
-                for c in range(min(sheet_list.ncols, 37)):
-                    val = sheet_list.cell_value(r, c)
+                for c in range(max(sheet_list.ncols, sheet_temp_yrc.ncols)):
                     temp_r = r if r < sheet_temp_yrc.nrows else 1
-                    xf_idx = sheet_temp_yrc.cell(temp_r, c).xf_index
-                    w_sheet_yrc.write(r, c, val, style_list[xf_idx])
-                    
+                    temp_c = c if c < sheet_temp_yrc.ncols else (sheet_temp_yrc.ncols - 1)
+                    xf_idx = sheet_temp_yrc.cell(temp_r, temp_c).xf_index
+                    if c < sheet_list.ncols:
+                        val = sheet_list.cell_value(r, c)
+                        w_sheet_yrc.write(r, c, val, style_list[xf_idx])
+                    else:
+                        w_sheet_yrc.write(r, c, "", style_list[xf_idx])
+                        
             # 2. 清空多余行
             if sheet_temp_yrc.nrows > sheet_list.nrows:
                 for r in range(sheet_list.nrows, sheet_temp_yrc.nrows):
@@ -386,7 +390,7 @@ def generate_records():
                     if r in sheet_temp_yrc.rowinfo_map:
                         r_yrc.height = sheet_temp_yrc.rowinfo_map[r].height
                         r_yrc.height_mismatch = True
-                    for c in range(37):
+                    for c in range(sheet_temp_yrc.ncols):
                         xf_idx = sheet_temp_yrc.cell(r, c).xf_index
                         w_sheet_yrc.write(r, c, "", style_list[xf_idx])
             logs.append("第二个工作表 (名单) 人员名单同步覆盖完成。")
