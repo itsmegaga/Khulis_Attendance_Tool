@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>部门名单考勤核对系统</title>
+    <meta name="description" content="根据上传的部门人员名单，自动从全员刷卡记录汇总表中匹配筛选该部门所有员工的打卡卡片表 and 打卡统计行，一键打包导出高保真四Sheet核对与工时表。">
+    <link rel="stylesheet" href="style.css">
+    <script src="verify.js" defer></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="background-glow"></div>
+    <div class="app-container" style="max-width: 100%; width: 100%; padding: 40px 30px;">
+        <!-- 头部 LOGO 与导航栏 -->
+        <header class="app-header">
+            <div class="header-main">
+                <div class="logo-area">
+                    <span class="logo-icon">🔍</span>
+                    <h1>考勤核查及优化系统</h1>
+                </div>
+                <nav class="app-nav">
+                    <a href="index.html" class="nav-link">✏️ 考勤核查生成</a>
+                    <a href="merge.html" class="nav-link">🗂️ 多表合并汇总</a>
+                    <a href="verify.html" class="nav-link active">🔍 部门名单核对</a>
+                    <a href="verify_hours.html" class="nav-link">📋 考勤工时核实</a>
+                    <a href="calc_hours.html" class="nav-link">⌛ 刷卡计算工时</a>
+                    <a href="re_punch.html" class="nav-link">🔄 补卡与数据合并</a>
+                </nav>
+            </div>
+            <p class="subtitle">依据指定部门的人员名册，一键提取并生成部门专属的考勤细表</p>
+        </header>
+
+        <!-- 主体区域 -->
+        <main class="app-main">
+            <!-- 左侧：说明与规则看板 -->
+            <section class="rules-card glass">
+                <h2>💡 部门名单考勤核对机制</h2>
+                <p class="rules-intro">通过将部门员工名单与大考勤表关联，系统会自动执行以下筛选与汇总：</p>
+                <ul class="rules-list">
+                    <li>
+                        <strong>📋 部门花名册映射：</strong>
+                        上传包含工号列（例如 <code>DeliID</code>）的部门花名册，系统将作为主力筛选索引，全自动查找这部分员工。
+                    </li>
+                    <li>
+                        <strong>🎨 卡片及统计行高保真提取：</strong>
+                        在原始刷卡汇总表中精准锁定目标员工。将其对应的<b>员工刷卡记录卡片行</b>与<b>打卡统计行</b>抽取出来，并 100% 完美复刻原始字体、细边框和行高。
+                    </li>
+                    <li>
+                        <strong>📦 四 Sheet 高级打包：</strong>
+                        输出文件将自动打包装箱为包含 4 个 Sheet 的 Excel 表格：
+                        <br>• Sheet 1: 原始的<b>部门名单</b>（保留公式及排版）
+                        <br>• Sheet 2: <b>部门刷卡记录汇总表</b>
+                        <br>• Sheet 3: <b>打卡统计汇总表</b>
+                        <br>• Sheet 4: <b>Actual Working Hours</b>（实际工作工时填报表）
+                    </li>
+                    <li>
+                        <strong>⏰ 每日工时智能核算：</strong>
+                        系统自动提取刷卡记录并依据（上午 06:00-12:00，下午 15:00-19:00）作息计算工时：
+                        <br>• 4次及以上打卡：总工时 = (上午上班卡差) + (下午上班卡差)；
+                        <br>• 2/3次漏打卡（若跨越中午，即最早在12:00前且最晚在15:00后）：总时长（最晚 - 最早）自动<b>减去中午 3 小时休息时间</b>，防范工时虚高。
+                    </li>
+                </ul>
+
+                <div class="warning-banner">
+                    <span class="warning-icon">⚠️</span>
+                    <div class="warning-text">
+                        <strong>输入文件格式须知：</strong>
+                        <br>1. 部门名单支持 <code>.xlsx</code> 或 <code>.xls</code> 格式（需确保第二列 <code>DeliID</code> 为员工工号）。
+                        <br>2. 考勤汇总表必须是之前通过本系统多表合并导出的旧版 Excel <code>.xls</code> 文件。
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右侧：控制区域 -->
+            <section class="control-card glass">
+                <!-- 第一步：上传两个核对文件 -->
+                <div class="step-box active" id="step1">
+                    <div class="step-header">
+                        <span class="step-num">1</span>
+                        <h3>上传核对所需的两个文件</h3>
+                    </div>
+                    <div class="step-body" style="display: flex; flex-direction: column; gap: 15px;">
+                        <!-- 上传部门名单 -->
+                        <div class="upload-drag-area" id="dropZoneDept" style="padding: 20px;">
+                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">📋</span>
+                            <p class="drag-text" style="font-size: 13px;">上传 <strong>部门名单 (.xlsx / .xls)</strong></p>
+                            <span class="file-name-preview" id="deptFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
+                            <input type="file" id="fileDept" accept=".xlsx,.xls" style="display: none;">
+                        </div>
+                        <!-- 新增：模板下载链接 -->
+                        <div style="text-align: center; margin-top: -8px; margin-bottom: 5px;">
+                            <a href="/api/download-dept-template" style="font-size: 0.8rem; color: var(--primary); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; transition: color 0.2s;" onmouseover="this.style.color='var(--primary-hover)'" onmouseout="this.style.color='var(--primary)'">
+                                ⬇️ 下载部门名单模板 (.xlsx)
+                            </a>
+                        </div>
+
+                        <!-- 上传考勤汇总表 -->
+                        <div class="upload-drag-area" id="dropZoneSummary" style="padding: 20px;">
+                            <span class="upload-icon" style="font-size: 24px; margin-bottom: 5px;">🗂️</span>
+                            <p class="drag-text" style="font-size: 13px;">上传 <strong>考勤记录汇总表 (.xls)</strong></p>
+                            <span class="file-name-preview" id="summaryFileName" style="font-size: 11px; margin-top: 5px; color: var(--accent-light);"></span>
+                            <input type="file" id="fileSummary" accept=".xls" style="display: none;">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 第二步：核对与下载 -->
+                <div class="step-box active" id="step2">
+                    <div class="step-header">
+                        <span class="step-num">2</span>
+                        <h3>开始自动提取并打包汇总</h3>
+                    </div>
+                    <div class="step-body">
+                        <!-- 按钮区域 -->
+                        <button class="btn btn-primary" id="verifyBtn" disabled>
+                            <span class="btn-icon">🔍</span> 开始检索与部门汇总
+                        </button>
+
+                        <!-- 加载与处理进度 -->
+                        <div class="progress-container" id="progressContainer" style="display: none;">
+                            <div class="progress-bar-wrapper">
+                                <div class="progress-bar-fill" id="progressBarFill"></div>
+                            </div>
+                            <span class="progress-status" id="progressStatus">正在等待处理...</span>
+                        </div>
+
+                        <!-- 运行日志输出 -->
+                        <div class="console-box" id="consoleBox" style="display: none;">
+                            <div class="console-header">
+                                <span>💻 部门核对处理日志</span>
+                                <button class="console-clear-btn" id="consoleToggle">折叠</button>
+                            </div>
+                            <div class="console-content" id="consoleContent"></div>
+                        </div>
+
+                        <!-- 结果下载 -->
+                        <div class="result-area" id="resultArea" style="display: none;">
+                            <div class="success-banner">
+                                <span class="success-icon">🎉</span>
+                                <div class="success-info">
+                                    <h4>部门考勤核对表打包完成！</h4>
+                                    <p>已生成包含部门名单、卡片明细、工时统计、工时填报共4个Sheet的专属汇总文件。</p>
+                                </div>
+                            </div>
+                            <button class="btn btn-success" id="downloadResultBtn">
+                                <span class="btn-icon">💾</span> 立即下载部门考勤汇总表 (.xls)
+                            </button>
+                        </div>
+
+                        <!-- 错误看板 -->
+                        <div class="error-banner" id="errorBanner" style="display: none;">
+                            <span class="error-icon">❌</span>
+                            <span class="error-msg" id="errorMsg">核对失败，请检查文件格式。</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="app-footer">
+            <p></p>
+        </footer>
+    </div>
+</body>
+</html>
