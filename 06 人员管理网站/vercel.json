@@ -1,8 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
+  "buildCommand": "echo 'Build skipped'",
   "outputDirectory": "dist",
-  "nodeVersion": "20.x",
   "rewrites": [
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ]
